@@ -1,5 +1,5 @@
 /* CBR-Mobile Service Worker - Offline Support */
-const CACHE_NAME = 'cbr-mobile-v1.3.0';
+const CACHE_NAME = 'cbr-mobile-v1.5.0';
 const ASSETS = [
   './',
   './index.html',

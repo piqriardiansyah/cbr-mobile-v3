@@ -11,12 +11,71 @@ PT Putra Perkasa Abadi · Jobsite PT Bukit Asam Tbk · Geotechnology & Developme
    - Konus 60°: `log CBR = 2.8135 - 1.313 × log DCP`
    - Konus 30°: `log CBR = 1.352 - 1.125 × log(DCP/10)`
 2. **Riwayat perhitungan** tersimpan otomatis di perangkat
-3. **Export PDF** dengan format laporan resmi (kop Bukit Asam + PPA, tabel pengujian, dan grafik Hubungan Kumulatif Tumbukan vs Penetrasi)
+3. **Export PDF** dengan format laporan resmi (kop Bukit Asam + PPA, tabel pengujian, dan grafik Hubungan Kumulatif Tumbukan vs Penetrasi) — **format PDF per-titik tidak berubah**
 4. **Pengaturan acuan CBR** yang dapat dikonfigurasi (Rata-rata Acuan, Range Min Acuan, Faktor q Ultimate)
 5. **PWA installable** — bekerja offline di Android setelah diinstall
 6. **Auto-save draft** sehingga data tidak hilang saat aplikasi ditutup
 7. **Status compliance** otomatis (Sesuai / Tidak Sesuai Acuan Geoteknik)
 8. **Perhitungan q Ultimate** (kPa) berdasarkan faktor konversi (default 6.9 × CBR%)
+
+## 🆕 Fitur Baru di v1.5.0
+
+### 1. Dual Metode Uji — SE PU + ASTM D6951
+Aplikasi sekarang mendukung **2 standar metode CBR** yang dapat dipilih via dropdown "Acuan Metode Uji" di halaman Uji Baru:
+
+#### Metode A: SE Menteri PU 04/SE/M/2010 (Timbunan Tambang) — Default
+- Formula Webster (1992): `log CBR = 2.8135 - 1.313 × log DCP` (Konus 60°)
+- Formula Konus 30°: `log CBR = 1.352 - 1.125 × log(DCP/10)`
+- Target penggunaan: timbunan tambang, disposal, hauling road (non-pavement)
+- DCP dihitung sebagai: `Kumulatif Penetrasi / Kumulatif Tumbukan` (average cumulative)
+
+#### Metode B: Acuan ASTM D6951 (Road/Shallow Pavement) — Baru 🆕
+- Formula US Army Corps of Engineers: `CBR = min(100, 292 / DCP^1.12)`
+- Nilai CBR **capped maksimal 100%** sesuai Table 2 ASTM D6951
+- Target penggunaan: jalan, shallow pavement, subgrade uji road
+- DCP Index dihitung **per interval**: `(ΔCum.Pen / Blows) × Hammer Factor`
+- Konus **hard-coded 60°** sesuai standar ASTM
+- Support dua **Hammer Mass**:
+  - **8 kg (standar)** — Hammer Factor = 1
+  - **4.6 kg (tanah lunak)** — Hammer Factor = 2
+- Blows per interval **flexible** (bisa 1, 5, 10, 15, dst sesuai kebutuhan)
+
+**Backward compatible**: Data riwayat dari v1.4 dan sebelumnya otomatis di-tag sebagai metode SE PU. Tidak ada data loss.
+
+### Fitur Lama dari v1.4.0 (Tetap Tersedia)
+
+### 1. GPS Auto-Capture untuk Koordinat UTM Zone 48S
+- Tombol **AMBIL GPS** di samping label "KOORDINAT (UTM ZONE 48S)" pada halaman Uji Baru
+- Otomatis mengambil koordinat GPS perangkat (WGS84 lat/lng) dan **mengkonversi ke UTM Zone 48S** (zona Sumatera Selatan - Tanjung Enim)
+- Menampilkan **indikator akurasi** (dalam meter) dengan warna hijau (<10m), kuning (10-20m), merah (>20m)
+- Timestamp pengambilan GPS tercatat di indikator
+- Konversi matematis mengikuti standar UTM dengan ellipsoid WGS84
+- Error handling: denied permission, GPS unavailable, timeout
+- Butuh izin lokasi dari browser saat pertama kali digunakan
+- Berfungsi offline (perhitungan konversi tidak memerlukan internet)
+
+### 2. Compliance Report Summary (Multi-Titik PDF)
+- Di halaman **Riwayat**, muncul **filter bar** otomatis setelah ada minimal 1 riwayat
+- **Filter berdasarkan rentang tanggal** (Tanggal Mulai & Tanggal Akhir)
+- **Statistik real-time**: Total Titik, Jumlah Sesuai, % Compliance (color-coded)
+- Tombol **Generate Compliance Report** menghasilkan PDF multi-halaman berisi:
+  - Cover + info proyek dengan periode
+  - Ringkasan eksekutif (4 big-number metrics)
+  - Statistik CBR agregat (Avg/Min/Max CBR, breakdown konus 60°/30°)
+  - Verdict box color-coded berdasarkan % compliance (≥80% hijau, 60-80% kuning, <60% merah)
+  - Detail tabel per titik uji (lokasi, koordinat, CBR, status) dengan color coding
+  - Multi-page support otomatis
+- **PDF format per-titik (individual) TIDAK berubah** — format laporan Excel resmi tetap identik
+- Filter state tersimpan sehingga tidak hilang saat navigasi
+
+### 3. Dark Mode / Light Mode Toggle
+- Di halaman **Pengaturan** section baru: **Tampilan Aplikasi**
+- Toggle 2-pilihan: **Gelap** (dark) & **Terang** (light)
+- Preferensi tersimpan di localStorage dan **persisten** antar sesi
+- CSS variables dinamis — semua komponen (hero, cards, forms, table, chart, modal, nav) adapt otomatis
+- Meta `theme-color` otomatis update sesuai mode (untuk status bar HP)
+- Grafik Chart.js re-render dengan warna sesuai tema aktif
+- Light mode dioptimasi untuk **outdoor visibility** di siang terik di lapangan tambang
 
 ## Cara Deploy & Install ke Android
 
@@ -117,5 +176,35 @@ cbr-mobile/
 Dibuat untuk internal use PT Putra Perkasa Abadi - Jobsite PT Bukit Asam Tbk.
 Geotechnology & Development Engineer · Department Engineering · Tanjung Enim, 2026.
 
+## Changelog
+
+### v1.5.0 (Build 2026.12) - Current
+- **Baru**: Acuan ASTM D6951 (Road/Shallow Pavement) sebagai metode alternatif
+- **Baru**: Dropdown "Acuan Metode Uji" di halaman Uji Baru
+- **Baru**: Pilihan Hammer Mass (8kg atau 4.6kg) dengan Hammer Factor otomatis
+- **Baru**: Formula ASTM: CBR = min(100, 292/DCP^1.12) capped di 100%
+- **Baru**: DCP Index per-interval (bukan average kumulatif)
+- **Baru**: Compliance Report Summary dengan kolom Metode & breakdown statistik
+- **Baru**: History item menampilkan badge metode (SE PU / ASTM)
+- Backward compatible — data v1.4 otomatis di-tag sebagai SE PU
+- Format PDF per-titik sama seperti v1.4 (hanya label metode ditambah)
+- Service worker cache bumped ke `cbr-mobile-v1.5.0`
+
+### v1.4.0 (Build 2026.10)
+- **Baru**: GPS Auto-Capture untuk koordinat UTM Zone 48S
+- **Baru**: Compliance Report Summary multi-titik dengan filter tanggal
+- **Baru**: Dark Mode / Light Mode toggle dengan persistence
+- Format PDF per-titik (laporan Excel resmi) tidak berubah
+- Fix: Path logo Bukit Asam di partner section
+- Service worker cache bumped ke `cbr-mobile-v1.4.0`
+
+### v1.3.0 (Build 2026.04)
+- Algoritma penetrasi disesuaikan dengan formula Excel resmi PPA (TOTAL dari start)
+- Logo Bukit Asam dan PPA real dengan background removed
+- Format PDF identik dengan template Excel PPA
+
+### v1.0.0 (Build 2026.04)
+- Rilis awal dengan perhitungan CBR dasar
+
 ---
-**v1.0.0** · Build 2026.04
+**v1.5.0** · Build 2026.12

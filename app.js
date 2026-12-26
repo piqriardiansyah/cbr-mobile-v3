@@ -7,10 +7,21 @@
   'use strict';
 
   /* ================== CONSTANTS ================== */
+  const APP_VERSION = 'v1.5.0';
   const STORAGE_KEYS = {
     HISTORY: 'cbr_mobile_history_v1',
     SETTINGS: 'cbr_mobile_settings_v1',
-    DRAFT: 'cbr_mobile_draft_v1'
+    DRAFT: 'cbr_mobile_draft_v1',
+    THEME: 'cbr_mobile_theme_v1',
+    FILTER: 'cbr_mobile_filter_v1'
+  };
+
+  // v1.5: Metode uji — 'sepu' (SE Menteri PU, default) atau 'astm' (ASTM D6951 Road)
+  const METODE_SEPU = 'sepu';
+  const METODE_ASTM = 'astm';
+  const METODE_LABELS = {
+    sepu: 'SE Menteri PU 04/SE/M/2010',
+    astm: 'ASTM D6951 (Road/Shallow Pavement)'
   };
 
   const DEFAULT_SETTINGS = {
@@ -22,6 +33,10 @@
     docCode: 'PPA-BA-F-ENG-40B'
   };
 
+  // UTM Zone 48S (Tanjung Enim, Banko Barat): central meridian 105°E, southern hemisphere
+  const UTM_ZONE = 48;
+  const UTM_HEMISPHERE = 'S';
+
   /* ================== STATE ================== */
   let state = {
     page: 'new',
@@ -30,7 +45,10 @@
     header: defaultHeader(),
     lastResult: null,
     lastChart: null,
-    logos: { ba: null, ppa: null } // base64 cache for PDF
+    logos: { ba: null, ppa: null }, // base64 cache for PDF
+    theme: loadTheme(),             // v1.4: 'dark' | 'light'
+    gpsBusy: false,                 // v1.4: GPS capture lock
+    filter: loadFilter()            // v1.4: compliance filter { start, end }
   };
 
   /* ================== LOGO LOADER ================== */
@@ -68,16 +86,24 @@
       northing: '',
       tanggal: `${yyyy}-${mm}-${dd}`,
       konus: '60',
+      metode: METODE_SEPU,  // v1.5: 'sepu' | 'astm'
+      hammer: '8',          // v1.5: '8' | '4.6' kg (hanya relevan untuk ASTM)
       dikerjakan: 'Geoteknik PPA',
       dihitung: 'Geoteknik PPA',
       keterangan: ''
     };
   }
 
-  function defaultRows() {
+  // v1.5: Get hammer factor (HF): 8kg → 1, 4.6kg → 2
+  function getHammerFactor(hammer) {
+    return (hammer === '4.6') ? 2 : 1;
+  }
+
+  function defaultRows(metode) {
+    const defaultBlows = (metode === METODE_ASTM) ? 5 : 10;
     return [
       { tumbukan: 0, penetrasi: 0, isInitial: true, __v: 2 },
-      { tumbukan: 10, penetrasi: 0, isInitial: false, __v: 2 }
+      { tumbukan: defaultBlows, penetrasi: 0, isInitial: false, __v: 2 }
     ];
   }
 
@@ -118,6 +144,29 @@
     } catch (e) { return null; }
   }
 
+  // v1.4: theme persistence
+  function loadTheme() {
+    try {
+      const t = localStorage.getItem(STORAGE_KEYS.THEME);
+      return (t === 'light') ? 'light' : 'dark';
+    } catch (e) { return 'dark'; }
+  }
+  function saveTheme(t) {
+    try { localStorage.setItem(STORAGE_KEYS.THEME, t); } catch (e) {}
+  }
+
+  // v1.4: filter persistence
+  function loadFilter() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.FILTER);
+      if (!raw) return { start: '', end: '' };
+      return { start: '', end: '', ...JSON.parse(raw) };
+    } catch (e) { return { start: '', end: '' }; }
+  }
+  function saveFilter(f) {
+    try { localStorage.setItem(STORAGE_KEYS.FILTER, JSON.stringify(f)); } catch (e) {}
+  }
+
   /* ================== CALCULATIONS ================== */
   function calcDCP(kumPenetrasi, kumTumbukan) {
     if (!kumTumbukan || kumTumbukan <= 0) return null;
@@ -139,7 +188,36 @@
     return Math.pow(10, logCBR);
   }
 
-  function computeAll(rows, konus) {
+  // v1.5: ASTM D6951 formula (US Army Corps of Engineers)
+  // CBR = 292 / DCP^1.12, capped at max 100%
+  function calcCBR_ASTM(dcpIndex) {
+    if (!dcpIndex || dcpIndex <= 0) return null;
+    const raw = 292 / Math.pow(dcpIndex, 1.12);
+    return Math.min(100, raw);
+  }
+
+  function computeAll(rows, headerOrKonus) {
+    // v1.5: Support both old (konus string) and new (header object) signatures
+    // Old call: computeAll(rows, '60') → treat as SE PU metode
+    // New call: computeAll(rows, headerObject)
+    let header;
+    if (typeof headerOrKonus === 'object' && headerOrKonus !== null) {
+      header = headerOrKonus;
+    } else {
+      header = { konus: headerOrKonus, metode: METODE_SEPU, hammer: '8' };
+    }
+    const metode = header.metode || METODE_SEPU;
+    const konus = header.konus || '60';
+
+    // Branch calculation by metode
+    if (metode === METODE_ASTM) {
+      return computeAll_ASTM(rows, header);
+    }
+    return computeAll_SEPU(rows, konus);
+  }
+
+  // v1.5: Original SE PU calculation (renamed from computeAll)
+  function computeAll_SEPU(rows, konus) {
     let kumTumb = 0;
     // Initial reading dari row 0 (E13 = D13). Semua KumPen[i>0] = E13 + D[i]
     const initialPen = rows.length > 0 ? (Number(rows[0].penetrasi) || 0) : 0;
@@ -191,7 +269,90 @@
       avgDCP,
       minCBR,
       maxCBR,
-      validCount: validCBRs.length
+      validCount: validCBRs.length,
+      metode: METODE_SEPU
+    };
+  }
+
+  // v1.5: ASTM D6951 calculation — per-interval DCP Index
+  // Input semantics identik dengan SE PU:
+  //   - row 0 `penetrasi` = initial reading mistar (pembacaan awal sebelum tumbukan)
+  //   - row i≥1 `penetrasi` = pembacaan mistar TOTAL dari start tumbukan (sama seperti SE PU)
+  //   - row i≥1 `tumbukan` = jumlah blow di interval ini (bisa variable: 1, 5, 10, dst)
+  // Formula (per interval):
+  //   penBetween[i] = kumPenetrasi[i] - kumPenetrasi[i-1]
+  //   penPerBlow[i] = penBetween[i] / tumbukan[i]
+  //   dcpIndex[i]   = penPerBlow[i] × HammerFactor
+  //   CBR[i]        = min(100, 292 / dcpIndex[i]^1.12)
+  function computeAll_ASTM(rows, header) {
+    const hammer = header.hammer || '8';
+    const hammerFactor = getHammerFactor(hammer);
+    let kumTumb = 0;
+    const initialPen = rows.length > 0 ? (Number(rows[0].penetrasi) || 0) : 0;
+
+    // Precompute kumPenetrasi untuk tiap row (sama logic dengan SE PU)
+    const kumPenArr = rows.map((r, i) => {
+      if (i === 0) return initialPen;
+      return initialPen + (Number(r.penetrasi) || 0);
+    });
+
+    const computed = rows.map((r, i) => {
+      const tumbukan = Number(r.tumbukan) || 0;
+      const penetrasi = Number(r.penetrasi) || 0;
+      const out = {
+        idx: i,
+        tumbukan: tumbukan,
+        penetrasi: penetrasi,
+        isInitial: !!r.isInitial || i === 0,
+        kumTumbukan: 0,
+        kumPenetrasi: 0,
+        penBetween: null,  // ASTM: selisih penetrasi per interval
+        penPerBlow: null,  // ASTM: penetrasi per 1 blow
+        dcpIndex: null,    // ASTM: Pen/Blow × HF
+        dcp: null,         // Alias dcpIndex untuk konsistensi dengan SE PU
+        logDCP: null,
+        cbr: null,
+        hammerFactor: hammerFactor
+      };
+      if (i === 0) {
+        out.kumTumbukan = 0;
+        out.kumPenetrasi = initialPen;
+        kumTumb = 0;
+      } else {
+        kumTumb += tumbukan;
+        out.kumTumbukan = kumTumb;
+        out.kumPenetrasi = kumPenArr[i];
+        out.penBetween = kumPenArr[i] - kumPenArr[i - 1];
+        if (tumbukan > 0 && out.penBetween >= 0) {
+          out.penPerBlow = out.penBetween / tumbukan;
+          out.dcpIndex = out.penPerBlow * hammerFactor;
+          out.dcp = out.dcpIndex;
+          if (out.dcpIndex > 0) {
+            out.logDCP = Math.log10(out.dcpIndex);
+            out.cbr = calcCBR_ASTM(out.dcpIndex);
+          }
+        }
+      }
+      return out;
+    });
+
+    const validCBRs = computed.slice(1).filter(c => c.cbr != null && !isNaN(c.cbr));
+    const validDCPs = computed.slice(1).filter(c => c.dcp != null && !isNaN(c.dcp));
+    const avgCBR = validCBRs.length > 0 ? validCBRs.reduce((s, c) => s + c.cbr, 0) / validCBRs.length : null;
+    const avgDCP = validDCPs.length > 0 ? validDCPs.reduce((s, c) => s + c.dcp, 0) / validDCPs.length : null;
+    const minCBR = validCBRs.length > 0 ? Math.min(...validCBRs.map(c => c.cbr)) : null;
+    const maxCBR = validCBRs.length > 0 ? Math.max(...validCBRs.map(c => c.cbr)) : null;
+
+    return {
+      computed,
+      avgCBR,
+      avgDCP,
+      minCBR,
+      maxCBR,
+      validCount: validCBRs.length,
+      metode: METODE_ASTM,
+      hammer: hammer,
+      hammerFactor: hammerFactor
     };
   }
 
@@ -224,6 +385,124 @@
         __v: 2
       };
     });
+  }
+
+  /* ================== v1.4: THEME TOGGLE ================== */
+  function applyTheme(theme) {
+    const t = (theme === 'light') ? 'light' : 'dark';
+    state.theme = t;
+    document.documentElement.setAttribute('data-theme', t);
+    // Update meta theme-color for mobile status bar
+    const meta = document.getElementById('meta-theme-color');
+    if (meta) meta.setAttribute('content', t === 'light' ? '#ffffff' : '#0f1419');
+    // Reflect in theme toggle UI
+    document.querySelectorAll('.theme-opt').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.theme === t);
+    });
+    saveTheme(t);
+    // Re-render UI chart if currently on result page (so chart grid colors update)
+    if (state.page === 'result' && state.lastResult) {
+      setTimeout(() => renderResultChart(state.lastResult.result.computed), 50);
+    }
+  }
+
+  function toggleTheme() {
+    applyTheme(state.theme === 'dark' ? 'light' : 'dark');
+  }
+
+  /* ================== v1.4: GPS AUTO-CAPTURE ================== */
+  // Convert WGS84 (lat, lng) to UTM Zone 48 Southern Hemisphere (Sumatera Selatan)
+  // Reference: standard UTM transformation, WGS84 ellipsoid (a=6378137, f=1/298.257223563)
+  function wgs84ToUTM(latDeg, lngDeg, zone) {
+    const a = 6378137.0;
+    const f = 1 / 298.257223563;
+    const k0 = 0.9996;
+    const e2 = f * (2 - f);
+    const ePrime2 = e2 / (1 - e2);
+    const lat = latDeg * Math.PI / 180;
+    const lng = lngDeg * Math.PI / 180;
+    const lng0 = ((zone - 1) * 6 - 180 + 3) * Math.PI / 180; // central meridian
+    const N = a / Math.sqrt(1 - e2 * Math.sin(lat) * Math.sin(lat));
+    const T = Math.tan(lat) * Math.tan(lat);
+    const C = ePrime2 * Math.cos(lat) * Math.cos(lat);
+    const A = Math.cos(lat) * (lng - lng0);
+    const M = a * (
+      (1 - e2/4 - 3*e2*e2/64 - 5*e2*e2*e2/256) * lat
+      - (3*e2/8 + 3*e2*e2/32 + 45*e2*e2*e2/1024) * Math.sin(2*lat)
+      + (15*e2*e2/256 + 45*e2*e2*e2/1024) * Math.sin(4*lat)
+      - (35*e2*e2*e2/3072) * Math.sin(6*lat)
+    );
+    let easting = k0 * N * (A + (1 - T + C) * Math.pow(A,3)/6
+      + (5 - 18*T + T*T + 72*C - 58*ePrime2) * Math.pow(A,5)/120) + 500000.0;
+    let northing = k0 * (M + N * Math.tan(lat) * (A*A/2
+      + (5 - T + 9*C + 4*C*C) * Math.pow(A,4)/24
+      + (61 - 58*T + T*T + 600*C - 330*ePrime2) * Math.pow(A,6)/720));
+    if (latDeg < 0) northing += 10000000.0; // Southern hemisphere offset
+    return { easting, northing };
+  }
+
+  function captureGPS() {
+    if (state.gpsBusy) return;
+    if (!('geolocation' in navigator)) {
+      toast('GPS tidak tersedia di perangkat ini', 'danger');
+      return;
+    }
+    const btn = document.getElementById('btn-gps-capture');
+    const label = document.getElementById('gps-btn-label');
+    const accEl = document.getElementById('gps-accuracy');
+    const accText = document.getElementById('gps-accuracy-text');
+    state.gpsBusy = true;
+    btn.classList.add('loading');
+    btn.disabled = true;
+    if (label) label.textContent = 'Mencari…';
+    toast('Mengambil koordinat GPS…', 'info', 2000);
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        try {
+          const { latitude, longitude, accuracy } = pos.coords;
+          const utm = wgs84ToUTM(latitude, longitude, UTM_ZONE);
+          const eStr = utm.easting.toFixed(3);
+          const nStr = utm.northing.toFixed(3);
+
+          // Fill fields
+          const fE = document.getElementById('f-easting');
+          const fN = document.getElementById('f-northing');
+          if (fE) { fE.value = eStr; state.header.easting = eStr; }
+          if (fN) { fN.value = nStr; state.header.northing = nStr; }
+          saveDraft();
+
+          // Show accuracy
+          const accM = Math.round(accuracy);
+          accEl.classList.remove('hidden', 'warn', 'danger');
+          if (accM > 20) accEl.classList.add('danger');
+          else if (accM > 10) accEl.classList.add('warn');
+          accText.textContent = `Akurasi: ±${accM} m · Zone ${UTM_ZONE}${UTM_HEMISPHERE} · ${new Date().toLocaleTimeString('id-ID')}`;
+
+          toast(`Koordinat didapat (akurasi ±${accM} m)`, 'success', 2500);
+        } catch (err) {
+          console.error('GPS convert error', err);
+          toast('Gagal konversi koordinat: ' + err.message, 'danger');
+        } finally {
+          state.gpsBusy = false;
+          btn.classList.remove('loading');
+          btn.disabled = false;
+          if (label) label.textContent = 'Ambil GPS';
+        }
+      },
+      (err) => {
+        state.gpsBusy = false;
+        btn.classList.remove('loading');
+        btn.disabled = false;
+        if (label) label.textContent = 'Ambil GPS';
+        let msg = 'Gagal mengambil GPS';
+        if (err.code === 1) msg = 'Izin lokasi ditolak. Mohon aktifkan di pengaturan browser.';
+        else if (err.code === 2) msg = 'Lokasi tidak tersedia. Cek sinyal GPS.';
+        else if (err.code === 3) msg = 'Waktu habis mengambil GPS. Coba lagi di area terbuka.';
+        toast(msg, 'danger', 4000);
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
   }
 
   function evalCompliance(result, settings) {
@@ -301,7 +580,7 @@
   function renderRows() {
     const wrap = document.getElementById('dcp-rows');
     wrap.innerHTML = '';
-    const result = computeAll(state.rows, state.header.konus);
+    const result = computeAll(state.rows, state.header);
     state.rows.forEach((row, i) => {
       const c = result.computed[i];
       const div = document.createElement('div');
@@ -362,7 +641,7 @@
   }
 
   function updateSummary() {
-    const result = computeAll(state.rows, state.header.konus);
+    const result = computeAll(state.rows, state.header);
     const compliance = evalCompliance(result, state.settings);
     const elDCP = document.getElementById('sum-dcp');
     const elCBR = document.getElementById('sum-cbr');
@@ -385,9 +664,11 @@
 
   /* ============= ADD ROW ============= */
   function addRow() {
-    // Default tumbukan = 10, penetrasi = 0 (user input pembacaan mistar TOTAL dari titik start)
+    // v1.5: Default blows beda per metode — SE PU 10, ASTM 5 (sesuai Table 1 ASTM)
+    const metode = state.header.metode || METODE_SEPU;
+    const defaultBlows = (metode === METODE_ASTM) ? 5 : 10;
     state.rows.push({
-      tumbukan: 10,
+      tumbukan: defaultBlows,
       penetrasi: 0,
       isInitial: false,
       __v: 2
@@ -410,6 +691,8 @@
       'f-northing': 'northing',
       'f-tanggal': 'tanggal',
       'f-konus': 'konus',
+      'f-metode': 'metode',    // v1.5
+      'f-hammer': 'hammer',    // v1.5
       'f-dikerjakan': 'dikerjakan',
       'f-dihitung': 'dihitung',
       'f-keterangan': 'keterangan'
@@ -419,11 +702,23 @@
       if (!el) return;
       el.addEventListener('input', () => {
         state.header[map[id]] = el.value;
-        if (map[id] === 'konus') {
+        if (map[id] === 'konus' || map[id] === 'metode' || map[id] === 'hammer') {
+          applyMetodeUI();  // v1.5: Update UI jika metode/hammer berubah
           renderRows();
         }
         saveDraft();
       });
+      // Select elements use 'change' event
+      if (el.tagName === 'SELECT') {
+        el.addEventListener('change', () => {
+          state.header[map[id]] = el.value;
+          if (map[id] === 'konus' || map[id] === 'metode' || map[id] === 'hammer') {
+            applyMetodeUI();
+            renderRows();
+          }
+          saveDraft();
+        });
+      }
     });
   }
 
@@ -434,6 +729,8 @@
       'f-northing': 'northing',
       'f-tanggal': 'tanggal',
       'f-konus': 'konus',
+      'f-metode': 'metode',   // v1.5
+      'f-hammer': 'hammer',   // v1.5
       'f-dikerjakan': 'dikerjakan',
       'f-dihitung': 'dihitung',
       'f-keterangan': 'keterangan'
@@ -442,6 +739,71 @@
       const el = document.getElementById(id);
       if (el) el.value = state.header[map[id]] || '';
     });
+    applyMetodeUI();  // v1.5: Reflect metode state in UI after populating
+  }
+
+  // v1.5: Apply UI state based on current metode selection
+  //   - Mode SE PU: Konus dropdown enabled (60°/30°), Hammer row hidden
+  //   - Mode ASTM: Konus forced to 60° and disabled, Hammer row visible
+  //   - Table header labels switch (Tumb./Pen./DCP → Blows/Cum.Pen/DCP Idx)
+  //   - Hint text switches
+  //   - Hero description switches
+  function applyMetodeUI() {
+    const metode = state.header.metode || METODE_SEPU;
+    const hammer = state.header.hammer || '8';
+    const hammerFactor = getHammerFactor(hammer);
+
+    const konusSelect = document.getElementById('f-konus');
+    const hammerRow = document.getElementById('f-hammer-row');
+    const hammerFactorField = document.getElementById('f-hammer-factor');
+    const thBlows = document.getElementById('th-col-blows');
+    const thPen = document.getElementById('th-col-pen');
+    const thKum = document.getElementById('th-col-kum');
+    const thDCP = document.getElementById('th-col-dcp');
+    const hintText = document.getElementById('dcp-hint-text');
+    const heroDesc = document.getElementById('hero-desc');
+    const sampleLabel = document.getElementById('btn-load-sample-label');
+
+    if (metode === METODE_ASTM) {
+      // ASTM: force konus to 60°, disable dropdown, show hammer row
+      if (konusSelect) {
+        konusSelect.value = '60';
+        konusSelect.disabled = true;
+        state.header.konus = '60';
+      }
+      if (hammerRow) hammerRow.classList.remove('hidden');
+      if (hammerFactorField) hammerFactorField.value = String(hammerFactor);
+      // Update table header labels
+      if (thBlows) thBlows.textContent = 'Blows';
+      if (thPen) thPen.textContent = 'Pen.';
+      if (thKum) thKum.textContent = 'Cum.Pen';
+      if (thDCP) thDCP.textContent = 'DCP Idx';
+      // Update hint text
+      if (hintText) {
+        hintText.innerHTML = '<strong style="color: var(--accent-2);">Baris #0</strong> = pembacaan awal mistar. <strong>Blows</strong> = jumlah tumbukan per interval (bisa variable: 1, 5, 10, dst). <strong>Pen.</strong> = pembacaan mistar TOTAL dari start. <strong>DCP Index</strong> dihitung per interval: (ΔCum.Pen / Blows) × Hammer Factor. <strong>CBR</strong> pakai formula ASTM US Army: 292 / DCP^1.12 (max 100%).';
+      }
+      if (heroDesc) {
+        heroDesc.textContent = 'Input data lapangan untuk menghitung CBR jalan (Shallow Pavement) berdasarkan ASTM D6951. Konus 60°, hammer 8kg atau 4.6kg.';
+      }
+      if (sampleLabel) sampleLabel.textContent = 'Muat Data Contoh ASTM (Jalan Hauling A)';
+    } else {
+      // SE PU: enable konus dropdown, hide hammer
+      if (konusSelect) konusSelect.disabled = false;
+      if (hammerRow) hammerRow.classList.add('hidden');
+      // Restore default table header labels
+      if (thBlows) thBlows.textContent = 'Tumb.';
+      if (thPen) thPen.textContent = 'Pen.';
+      if (thKum) thKum.textContent = 'Kum.Pen';
+      if (thDCP) thDCP.textContent = 'DCP';
+      // Restore default hint
+      if (hintText) {
+        hintText.innerHTML = '<strong style="color: var(--accent-2);">Baris #0</strong> = pembacaan awal mistar (sebelum tumbukan). <strong>Pen.</strong> = pembacaan mistar <strong>TOTAL</strong> dari titik start tumbukan (mm), <strong>bukan</strong> selisih per interval. <strong>Kum.Pen</strong> dihitung otomatis = Initial + Pen.';
+      }
+      if (heroDesc) {
+        heroDesc.textContent = 'Input data lapangan untuk menghitung daya dukung tanah berdasarkan korelasi DCP dan CBR (Konus 60° atau 30°).';
+      }
+      if (sampleLabel) sampleLabel.textContent = 'Muat Data Contoh SE PU (RL+32 #1)';
+    }
   }
 
   /* ================== RESULT VIEW ================== */
@@ -464,7 +826,7 @@
       return;
     }
 
-    const result = computeAll(state.rows, state.header.konus);
+    const result = computeAll(state.rows, state.header);
     const compliance = evalCompliance(result, state.settings);
     state.lastResult = { result, compliance, header: { ...state.header }, rows: [...state.rows] };
 
@@ -473,9 +835,9 @@
 
     wrap.innerHTML = `
       <div class="hero">
-        <div class="hero-eyebrow">Test Result · ${state.header.konus}°</div>
+        <div class="hero-eyebrow">Test Result · ${state.header.konus}° · ${(state.header.metode || 'sepu') === 'astm' ? 'ASTM D6951' : 'SE PU'}</div>
         <div class="hero-title">${escapeHtml(state.header.lokasi || 'Hasil Pengujian DCP')}</div>
-        <div class="hero-desc">${escapeHtml(state.header.keterangan || 'Hasil perhitungan CBR berdasarkan korelasi DCP-CBR Webster (1992).')}</div>
+        <div class="hero-desc">${escapeHtml(state.header.keterangan || ((state.header.metode || 'sepu') === 'astm' ? 'Hasil perhitungan CBR berdasarkan korelasi ASTM D6951 (US Army Corps of Engineers).' : 'Hasil perhitungan CBR berdasarkan korelasi DCP-CBR Webster (1992).'))}</div>
       </div>
 
       <div class="status-card ${statusType}">
@@ -518,11 +880,12 @@
         </div>
         <div class="card">
           <div class="info-list">
+            <div class="info-row"><div class="info-key">Metode Uji</div><div class="info-val">${METODE_LABELS[state.header.metode || METODE_SEPU]}</div></div>
             <div class="info-row"><div class="info-key">Lokasi</div><div class="info-val">${escapeHtml(state.header.lokasi || '—')}</div></div>
             <div class="info-row"><div class="info-key">Easting</div><div class="info-val">${escapeHtml(state.header.easting || '—')}</div></div>
             <div class="info-row"><div class="info-key">Northing</div><div class="info-val">${escapeHtml(state.header.northing || '—')}</div></div>
             <div class="info-row"><div class="info-key">Tanggal</div><div class="info-val">${formatDateID(state.header.tanggal)}</div></div>
-            <div class="info-row"><div class="info-key">Konus</div><div class="info-val">${state.header.konus}-derajat</div></div>
+            <div class="info-row"><div class="info-key">Konus</div><div class="info-val">${state.header.konus}-derajat${(state.header.metode === 'astm') ? ' · Hammer ' + (state.header.hammer || '8') + 'kg (HF=' + getHammerFactor(state.header.hammer || '8') + ')' : ''}</div></div>
             <div class="info-row"><div class="info-key">Dikerjakan</div><div class="info-val">${escapeHtml(state.header.dikerjakan || '—')}</div></div>
             <div class="info-row"><div class="info-key">Acuan CBR</div><div class="info-val">${state.settings.acuanAvg.toFixed(2)}% (min ${state.settings.acuanMin.toFixed(2)}%)</div></div>
           </div>
@@ -616,6 +979,13 @@
     if (state.lastChart) state.lastChart.destroy();
 
     const data = computed.map(c => ({ x: c.kumTumbukan, y: c.kumPenetrasi }));
+    const isLight = state.theme === 'light';
+    const gridCol = isLight ? 'rgba(226,229,236,0.9)' : 'rgba(42,51,73,0.5)';
+    const textCol = isLight ? '#5a6478' : '#9ba3b8';
+    const ttipBg  = isLight ? '#ffffff' : '#1a2033';
+    const ttipTitle = isLight ? '#141828' : '#f0f2f7';
+    const ttipBody  = isLight ? '#5a6478' : '#9ba3b8';
+    const ttipBorder = isLight ? '#e2e5ec' : '#2a3349';
 
     state.lastChart = new Chart(canvas, {
       type: 'line',
@@ -641,10 +1011,10 @@
         plugins: {
           legend: { display: false },
           tooltip: {
-            backgroundColor: '#1a2033',
-            titleColor: '#f0f2f7',
-            bodyColor: '#9ba3b8',
-            borderColor: '#2a3349',
+            backgroundColor: ttipBg,
+            titleColor: ttipTitle,
+            bodyColor: ttipBody,
+            borderColor: ttipBorder,
             borderWidth: 1,
             callbacks: {
               label: (ctx) => `Tumb: ${ctx.parsed.x}, Pen: ${ctx.parsed.y} mm`
@@ -655,15 +1025,15 @@
           x: {
             type: 'linear',
             position: 'top',
-            title: { display: true, text: 'Kumulatif Tumbukan', color: '#9ba3b8', font: { size: 11, weight: '600' } },
-            grid: { color: 'rgba(42,51,73,0.5)' },
-            ticks: { color: '#9ba3b8', font: { family: 'JetBrains Mono', size: 10 } }
+            title: { display: true, text: 'Kumulatif Tumbukan', color: textCol, font: { size: 11, weight: '600' } },
+            grid: { color: gridCol },
+            ticks: { color: textCol, font: { family: 'JetBrains Mono', size: 10 } }
           },
           y: {
             reverse: true,
-            title: { display: true, text: 'Kumulatif Penetrasi (mm)', color: '#9ba3b8', font: { size: 11, weight: '600' } },
-            grid: { color: 'rgba(42,51,73,0.5)' },
-            ticks: { color: '#9ba3b8', font: { family: 'JetBrains Mono', size: 10 } }
+            title: { display: true, text: 'Kumulatif Penetrasi (mm)', color: textCol, font: { size: 11, weight: '600' } },
+            grid: { color: gridCol },
+            ticks: { color: textCol, font: { family: 'JetBrains Mono', size: 10 } }
           }
         }
       }
@@ -687,10 +1057,54 @@
     toast('Hasil berhasil disimpan ke riwayat', 'success');
   }
 
+  // v1.4: get full history enriched with compliance evaluation
+  function getEnrichedHistory() {
+    return loadHistory().map(h => {
+      const rows = migrateRows(h.rows);
+      const result = computeAll(rows, h.header);
+      const compliance = evalCompliance(result, h.settings || state.settings);
+      return { entry: h, rows, result, compliance };
+    });
+  }
+
+  // v1.4: apply filter by date range to enriched list
+  function filterEnriched(list, filter) {
+    if (!filter || (!filter.start && !filter.end)) return list;
+    return list.filter(x => {
+      const d = x.entry.header.tanggal; // YYYY-MM-DD
+      if (!d) return false;
+      if (filter.start && d < filter.start) return false;
+      if (filter.end && d > filter.end) return false;
+      return true;
+    });
+  }
+
+  function updateFilterStats() {
+    const enriched = getEnrichedHistory();
+    const filtered = filterEnriched(enriched, state.filter);
+    const total = filtered.length;
+    const pass = filtered.filter(x => x.compliance.sesuai).length;
+    const rate = total > 0 ? ((pass / total) * 100).toFixed(1) : null;
+    const elT = document.getElementById('fstat-total');
+    const elP = document.getElementById('fstat-pass');
+    const elR = document.getElementById('fstat-rate');
+    if (elT) elT.textContent = String(total);
+    if (elP) elP.textContent = String(pass);
+    if (elR) {
+      elR.textContent = rate != null ? rate + '%' : '—';
+      elR.className = 'filter-stat-val' + (rate == null ? '' : (parseFloat(rate) >= 80 ? ' success' : (parseFloat(rate) < 60 ? ' danger' : '')));
+    }
+    // Disable report button if no items
+    const btnRep = document.getElementById('btn-compliance-report');
+    if (btnRep) btnRep.disabled = total === 0;
+  }
+
   function renderHistory() {
     const wrap = document.getElementById('history-content');
+    const bar = document.getElementById('filter-bar');
     const history = loadHistory();
     if (!history.length) {
+      if (bar) bar.style.display = 'none';
       wrap.innerHTML = `
         <div class="empty-state">
           <div class="empty-state-icon">
@@ -705,13 +1119,44 @@
       `;
       return;
     }
-    const html = `<div class="history-list">${history.map(h => {
-      const result = computeAll(migrateRows(h.rows), h.header.konus);
-      const compliance = evalCompliance(result, h.settings || state.settings);
+    // Show filter bar if we have history
+    if (bar) bar.style.display = 'block';
+    // Populate filter inputs
+    const inS = document.getElementById('filter-date-start');
+    const inE = document.getElementById('filter-date-end');
+    if (inS) inS.value = state.filter.start || '';
+    if (inE) inE.value = state.filter.end || '';
+
+    const enriched = getEnrichedHistory();
+    const filtered = filterEnriched(enriched, state.filter);
+    updateFilterStats();
+
+    if (!filtered.length) {
+      wrap.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-state-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"/>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+          </div>
+          <div class="empty-state-title">Tidak Ada Hasil Pada Periode Ini</div>
+          <div class="empty-state-desc">Tidak ada riwayat perhitungan pada rentang tanggal yang dipilih. Coba sesuaikan filter atau reset.</div>
+        </div>
+      `;
+      return;
+    }
+
+    const html = `<div class="history-list">${filtered.map(({ entry: h, result, compliance }) => {
+      const metodeTag = (h.header.metode === METODE_ASTM) ? 'ASTM' : 'SE PU';
+      const metodeColor = (h.header.metode === METODE_ASTM) ? 'background: rgba(99,102,241,0.15); color: #818cf8;' : 'background: rgba(243,146,0,0.15); color: var(--accent-2);';
       return `
         <div class="history-item" data-id="${h.id}">
           <div class="history-item-head">
             <div style="flex:1; min-width: 0;">
+              <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
+                <span style="font-size:9px;font-weight:700;padding:2px 6px;border-radius:4px;letter-spacing:0.05em;${metodeColor}">${metodeTag}</span>
+              </div>
               <div class="history-item-title">${escapeHtml(h.header.lokasi || 'Tanpa Lokasi')}</div>
               <div class="history-item-date">${formatDateTimeID(h.savedAt)}</div>
             </div>
@@ -847,38 +1292,68 @@
 
   /* ================== SAMPLE DATA ================== */
   function loadSample() {
-    state.header = {
-      lokasi: 'RL+32 #1',
-      easting: '369925.032',
-      northing: '9582350.754',
-      tanggal: '2026-04-16',
-      konus: '60',
-      dikerjakan: 'Geoteknik PPA',
-      dihitung: 'Geoteknik PPA',
-      keterangan: 'RL+32 Timbunan Inpit 1 Selatan'
-    };
-    // Penetrasi = pembacaan mistar TOTAL dari titik start tumbukan (sesuai format Excel PPA)
-    // Kum.Pen dihitung otomatis = Initial(10) + Penetrasi
-    state.rows = [
-      { tumbukan: 0,  penetrasi: 10,  isInitial: true,  __v: 2 }, // initial reading mistar
-      { tumbukan: 10, penetrasi: 140, isInitial: false, __v: 2 }, // KumPen = 10+140 = 150
-      { tumbukan: 10, penetrasi: 232, isInitial: false, __v: 2 }, // KumPen = 10+232 = 242
-      { tumbukan: 10, penetrasi: 353, isInitial: false, __v: 2 }, // KumPen = 10+353 = 363
-      { tumbukan: 10, penetrasi: 489, isInitial: false, __v: 2 }, // KumPen = 10+489 = 499
-      { tumbukan: 10, penetrasi: 634, isInitial: false, __v: 2 }, // KumPen = 10+634 = 644
-      { tumbukan: 10, penetrasi: 783, isInitial: false, __v: 2 }, // KumPen = 10+783 = 793
-      { tumbukan: 10, penetrasi: 905, isInitial: false, __v: 2 }  // KumPen = 10+905 = 915
-    ];
+    const metode = state.header.metode || METODE_SEPU;
+    if (metode === METODE_ASTM) {
+      // v1.5: Sample data untuk ASTM (adaptasi dari Table 1 ASTM D6951)
+      state.header = {
+        lokasi: 'STA 1+500 (Jalan Hauling A)',
+        easting: '369925.032',
+        northing: '9582350.754',
+        tanggal: new Date().toISOString().slice(0, 10),
+        konus: '60',
+        metode: METODE_ASTM,
+        hammer: '8',
+        dikerjakan: 'Geoteknik PPA',
+        dihitung: 'Geoteknik PPA',
+        keterangan: 'Uji CBR Jalan — Shallow Pavement ASTM D6951'
+      };
+      // Sample dari Table 1 ASTM: blow variable (5, 5, 15, 10, ...), cum pen incremental
+      state.rows = [
+        { tumbukan: 0,  penetrasi: 0,   isInitial: true,  __v: 2 }, // initial reading = 0
+        { tumbukan: 5,  penetrasi: 25,  isInitial: false, __v: 2 }, // delta 25 / 5 = 5 mm/blow → CBR ~50%
+        { tumbukan: 5,  penetrasi: 55,  isInitial: false, __v: 2 }, // delta 30 / 5 = 6 → CBR ~40%
+        { tumbukan: 15, penetrasi: 125, isInitial: false, __v: 2 }, // delta 70 / 15 = 4.67 → CBR ~55%
+        { tumbukan: 10, penetrasi: 175, isInitial: false, __v: 2 }, // delta 50 / 10 = 5 → CBR ~50%
+        { tumbukan: 5,  penetrasi: 205, isInitial: false, __v: 2 }, // delta 30 / 5 = 6 → CBR ~40%
+        { tumbukan: 5,  penetrasi: 230, isInitial: false, __v: 2 }, // delta 25 / 5 = 5 → CBR ~50%
+        { tumbukan: 10, penetrasi: 280, isInitial: false, __v: 2 }  // delta 50 / 10 = 5 → CBR ~50%
+      ];
+      toast('Data contoh ASTM dimuat (Jalan Hauling A)', 'info');
+    } else {
+      // SE PU sample (existing — unchanged)
+      state.header = {
+        lokasi: 'RL+32 #1',
+        easting: '369925.032',
+        northing: '9582350.754',
+        tanggal: '2026-04-16',
+        konus: '60',
+        metode: METODE_SEPU,
+        hammer: '8',
+        dikerjakan: 'Geoteknik PPA',
+        dihitung: 'Geoteknik PPA',
+        keterangan: 'RL+32 Timbunan Inpit 1 Selatan'
+      };
+      state.rows = [
+        { tumbukan: 0,  penetrasi: 10,  isInitial: true,  __v: 2 },
+        { tumbukan: 10, penetrasi: 140, isInitial: false, __v: 2 },
+        { tumbukan: 10, penetrasi: 232, isInitial: false, __v: 2 },
+        { tumbukan: 10, penetrasi: 353, isInitial: false, __v: 2 },
+        { tumbukan: 10, penetrasi: 489, isInitial: false, __v: 2 },
+        { tumbukan: 10, penetrasi: 634, isInitial: false, __v: 2 },
+        { tumbukan: 10, penetrasi: 783, isInitial: false, __v: 2 },
+        { tumbukan: 10, penetrasi: 905, isInitial: false, __v: 2 }
+      ];
+      toast('Data contoh dimuat (RL+32 #1)', 'info');
+    }
     populateHeader();
     renderRows();
     saveDraft();
-    toast('Data contoh dimuat (RL+32 #1)', 'info');
   }
 
   function resetForm() {
     showModal('Reset Data?', 'Semua data form akan dihapus. Lanjutkan?', () => {
       state.header = defaultHeader();
-      state.rows = defaultRows();
+      state.rows = defaultRows(state.header.metode);
       populateHeader();
       renderRows();
       saveDraft();
@@ -930,10 +1405,15 @@
     doc.setFont('helvetica', 'normal');
 
     const dateID = formatDateID(header.tanggal);
+    const metode = header.metode || METODE_SEPU;
+    const isASTM = metode === METODE_ASTM;
+    const konusLabel = isASTM
+      ? `${header.konus}-derajat · Hammer ${header.hammer || '8'}kg (HF=${getHammerFactor(header.hammer || '8')})`
+      : header.konus + '-derajat';
     const leftCol = [
       ['Lokasi', ': ' + (header.lokasi || '-')],
       ['Koordinat', ': ' + (header.easting && header.northing ? `${header.easting}, ${header.northing}` : '-')],
-      ['Ukuran Konus', ': ' + header.konus + '-derajat'],
+      ['Ukuran Konus', ': ' + konusLabel],
     ];
     const rightCol = [
       ['Dikerjakan', ': ' + (header.dikerjakan || '-')],
@@ -1053,6 +1533,13 @@
     doc.text(compliance.sesuai
       ? 'Sesuai dengan Acuan Rekomendasi Geoteknik'
       : 'Tidak Sesuai dengan Acuan Rekomendasi Geoteknik', margin, csY);
+    // v1.5: Metode info footnote
+    csY += 5;
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8);
+    doc.setTextColor(100, 100, 100);
+    doc.text('Metode: ' + METODE_LABELS[metode] + (isASTM ? ' · Formula: CBR = min(100, 292/DCP^1.12)' : ' · Formula: log CBR = 2.8135 - 1.313·log(DCP) [Webster 1992]'), margin, csY);
+    doc.setTextColor(0, 0, 0);
 
     // ============ PAGE 2 - Chart ============
     doc.addPage();
@@ -1187,6 +1674,391 @@
     }
   }
 
+  /* ================== v1.4: COMPLIANCE REPORT PDF ==================
+     Separate from per-point PDF (which stays identical to Excel format).
+     This is a summary report for multiple test points. */
+  async function generateComplianceReport() {
+    const enriched = getEnrichedHistory();
+    const filtered = filterEnriched(enriched, state.filter);
+    if (!filtered.length) {
+      toast('Tidak ada data untuk periode ini', 'danger');
+      return;
+    }
+    toast('Membuat Compliance Report…', 'info', 1500);
+    try {
+      await buildCompliancePDF(filtered);
+    } catch (err) {
+      console.error(err);
+      toast('Gagal membuat report: ' + err.message, 'danger');
+    }
+  }
+
+  async function buildCompliancePDF(filtered) {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+    const margin = 15;
+    const contentW = pageW - (margin * 2);
+
+    // ============ COMPUTE STATISTICS ============
+    const total = filtered.length;
+    const pass = filtered.filter(x => x.compliance.sesuai).length;
+    const fail = total - pass;
+    const rate = ((pass / total) * 100).toFixed(1);
+    const cbrValues = filtered.map(x => x.result.avgCBR).filter(v => v != null && !isNaN(v));
+    const avgCBRall = cbrValues.length ? (cbrValues.reduce((s, v) => s + v, 0) / cbrValues.length) : null;
+    const minCBRall = cbrValues.length ? Math.min(...cbrValues) : null;
+    const maxCBRall = cbrValues.length ? Math.max(...cbrValues) : null;
+    const konus60 = filtered.filter(x => String(x.entry.header.konus) === '60').length;
+    const konus30 = filtered.filter(x => String(x.entry.header.konus) === '30').length;
+    // v1.5: breakdown metode
+    const metodeASTM = filtered.filter(x => x.entry.header.metode === METODE_ASTM).length;
+    const metodeSEPU = total - metodeASTM;
+
+    // Dates
+    const dates = filtered.map(x => x.entry.header.tanggal).filter(Boolean).sort();
+    const firstDate = dates[0] || '—';
+    const lastDate  = dates[dates.length - 1] || '—';
+
+    // ============ PAGE 1: COVER + EXECUTIVE SUMMARY ============
+    drawComplianceHeader(doc, margin, contentW, pageW, 'COMPLIANCE REPORT SUMMARY');
+    let y = 42;
+
+    // Report info block
+    doc.setFontSize(10);
+    doc.setTextColor(0, 0, 0);
+    doc.setFont('helvetica', 'normal');
+    const infoLeft = [
+      ['Proyek', ': ' + (state.settings.projName || '-')],
+      ['Lokasi', ': ' + (state.settings.projLoc || '-')],
+      ['Kode Dokumen', ': ' + (state.settings.docCode || '-')]
+    ];
+    const periodLabel = (state.filter.start || state.filter.end)
+      ? `${state.filter.start ? formatDateID(state.filter.start) : '…'} s/d ${state.filter.end ? formatDateID(state.filter.end) : '…'}`
+      : 'Semua periode';
+    const infoRight = [
+      ['Periode', ': ' + periodLabel],
+      ['Tgl. Uji Pertama', ': ' + formatDateID(firstDate)],
+      ['Tgl. Uji Terakhir', ': ' + formatDateID(lastDate)]
+    ];
+    infoLeft.forEach((r, i) => {
+      doc.setFont('helvetica', 'normal');
+      doc.text(r[0], margin, y + (i * 5));
+      doc.text(r[1], margin + 32, y + (i * 5));
+    });
+    infoRight.forEach((r, i) => {
+      doc.text(r[0], pageW / 2 + 5, y + (i * 5));
+      doc.text(r[1], pageW / 2 + 5 + 32, y + (i * 5));
+    });
+    y += 22;
+
+    // Executive Summary header
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text('RINGKASAN EKSEKUTIF', margin, y);
+    y += 6;
+
+    // Big stats box
+    const boxH = 30;
+    doc.setDrawColor(0, 0, 0);
+    doc.setLineWidth(0.3);
+    const colW = contentW / 4;
+    for (let i = 0; i < 4; i++) {
+      doc.rect(margin + colW * i, y, colW, boxH);
+    }
+    const stats = [
+      { label: 'TOTAL TITIK UJI', val: String(total), unit: '' },
+      { label: 'TITIK SESUAI', val: String(pass), unit: '' },
+      { label: 'TITIK TIDAK SESUAI', val: String(fail), unit: '' },
+      { label: '% COMPLIANCE', val: rate, unit: '%' }
+    ];
+    stats.forEach((s, i) => {
+      const cx = margin + colW * i + colW / 2;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(80, 80, 80);
+      doc.text(s.label, cx, y + 7, { align: 'center' });
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(18);
+      doc.setTextColor(0, 0, 0);
+      doc.text(s.val, cx, y + 18, { align: 'center' });
+      if (s.unit) {
+        doc.setFontSize(10);
+        doc.setFont('helvetica', 'normal');
+        doc.text(s.unit, cx + 10, y + 18);
+      }
+      // Color coded footer bar for %compliance box
+      if (i === 3) {
+        const r = parseFloat(rate);
+        const col = r >= 80 ? [34,197,94] : (r >= 60 ? [251,146,60] : [220,38,38]);
+        doc.setFillColor(col[0], col[1], col[2]);
+        doc.rect(margin + colW * i, y + boxH - 3, colW, 3, 'F');
+      }
+    });
+    y += boxH + 6;
+
+    // Secondary stats
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(0, 0, 0);
+    doc.text('STATISTIK CBR AGREGAT', margin, y);
+    y += 2;
+    doc.autoTable({
+      startY: y + 2,
+      theme: 'grid',
+      margin: { left: margin, right: margin },
+      body: [
+        ['Avg CBR (Semua Titik)',    avgCBRall != null ? avgCBRall.toFixed(2) + ' %' : '—',
+         'Acuan Rata-Rata',          state.settings.acuanAvg.toFixed(2) + ' %'],
+        ['CBR Terendah',             minCBRall != null ? minCBRall.toFixed(2) + ' %' : '—',
+         'Acuan Minimum Layer',      state.settings.acuanMin.toFixed(2) + ' %'],
+        ['CBR Tertinggi',            maxCBRall != null ? maxCBRall.toFixed(2) + ' %' : '—',
+         'Faktor q Ultimate',        state.settings.qFactor.toFixed(2)],
+        ['Metode SE PU',             String(metodeSEPU) + ' titik',
+         'Metode ASTM D6951',        String(metodeASTM) + ' titik'],
+        ['Konus 60°',                String(konus60) + ' titik',
+         'Konus 30°',                String(konus30) + ' titik'],
+      ],
+      styles: {
+        fontSize: 9, cellPadding: 2,
+        lineColor: [120,120,120], lineWidth: 0.15
+      },
+      columnStyles: {
+        0: { cellWidth: contentW * 0.28, fontStyle: 'bold', halign: 'left' },
+        1: { cellWidth: contentW * 0.22, halign: 'center' },
+        2: { cellWidth: contentW * 0.28, fontStyle: 'bold', halign: 'left' },
+        3: { cellWidth: contentW * 0.22, halign: 'center' }
+      }
+    });
+    y = doc.lastAutoTable.finalY + 8;
+
+    // Verdict box
+    const verdict = (parseFloat(rate) >= 80)
+      ? { text: 'HASIL: Compliance baik — mayoritas titik uji sesuai acuan rekomendasi geoteknik.', col: [34,197,94] }
+      : (parseFloat(rate) >= 60)
+      ? { text: 'HASIL: Compliance moderat — ada beberapa titik yang perlu perhatian untuk tindak lanjut pemadatan.', col: [251,146,60] }
+      : { text: 'HASIL: Compliance rendah — mayoritas titik tidak sesuai acuan. Perlu evaluasi menyeluruh dan rekomendasi pemadatan material lebih lanjut.', col: [220,38,38] };
+    doc.setFillColor(verdict.col[0], verdict.col[1], verdict.col[2]);
+    doc.rect(margin, y, contentW, 10, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    const vLines = doc.splitTextToSize(verdict.text, contentW - 6);
+    doc.text(vLines, margin + 3, y + 6);
+    y += 10 + (vLines.length > 1 ? (vLines.length - 1) * 4 : 0) + 6;
+
+    // ============ DETAIL TABLE (continues to next pages) ============
+    doc.setTextColor(0, 0, 0);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text('DETAIL PER TITIK UJI', margin, y);
+    y += 3;
+
+    // v1.5: Tambah kolom Metode untuk membedakan SE PU vs ASTM
+    const tableHead = [['#', 'Tanggal', 'Lokasi', 'Koordinat (E, N)', 'Metode', 'Kon.', 'Avg CBR', 'Min CBR', 'q Ult', 'Status']];
+    const tableBody = filtered.map((x, i) => {
+      const h = x.entry.header;
+      const r = x.result;
+      const coord = (h.easting && h.northing)
+        ? `${Number(h.easting).toFixed(0)}, ${Number(h.northing).toFixed(0)}`
+        : '—';
+      const qU = r.avgCBR != null ? (r.avgCBR * state.settings.qFactor).toFixed(1) : '—';
+      const metodeTag = (h.metode === METODE_ASTM) ? 'ASTM' : 'SE PU';
+      return [
+        String(i + 1),
+        formatDateShort(h.tanggal),
+        h.lokasi || '—',
+        coord,
+        metodeTag,
+        h.konus + '°',
+        r.avgCBR != null ? r.avgCBR.toFixed(2) : '—',
+        r.minCBR != null ? r.minCBR.toFixed(2) : '—',
+        qU,
+        x.compliance.sesuai ? 'SESUAI' : 'TIDAK'
+      ];
+    });
+
+    doc.autoTable({
+      head: tableHead,
+      body: tableBody,
+      startY: y + 2,
+      theme: 'grid',
+      margin: { left: margin, right: margin, top: 42, bottom: 15 },
+      styles: {
+        fontSize: 7.8, cellPadding: 1.6, halign: 'center', valign: 'middle',
+        lineColor: [120,120,120], lineWidth: 0.15
+      },
+      headStyles: {
+        fillColor: [54, 96, 146], textColor: [255,255,255],
+        fontStyle: 'bold', fontSize: 7.5, cellPadding: 2
+      },
+      bodyStyles: { fillColor: [255,255,255] },
+      didParseCell: (data) => {
+        if (data.section === 'body') {
+          // Metode badge color
+          if (data.column.index === 4) {
+            const t = data.cell.text[0];
+            if (t === 'ASTM') {
+              data.cell.styles.fillColor = [224, 231, 255];
+              data.cell.styles.textColor = [55, 48, 163];
+              data.cell.styles.fontStyle = 'bold';
+            } else if (t === 'SE PU') {
+              data.cell.styles.fillColor = [254, 243, 199];
+              data.cell.styles.textColor = [120, 53, 15];
+              data.cell.styles.fontStyle = 'bold';
+            }
+          }
+          // Color CBR columns (shifted +1 karena Metode added)
+          if (data.column.index === 6) { // Avg CBR
+            const v = parseFloat(data.cell.text[0]);
+            if (!isNaN(v)) {
+              if (v < state.settings.acuanAvg) data.cell.styles.textColor = [220,38,38];
+              else data.cell.styles.textColor = [34,197,94];
+              data.cell.styles.fontStyle = 'bold';
+            }
+          }
+          if (data.column.index === 7) { // Min CBR
+            const v = parseFloat(data.cell.text[0]);
+            if (!isNaN(v)) {
+              if (v < state.settings.acuanMin) data.cell.styles.textColor = [220,38,38];
+              else data.cell.styles.textColor = [34,197,94];
+            }
+          }
+          if (data.column.index === 9) { // Status
+            const t = data.cell.text[0];
+            if (t === 'SESUAI') {
+              data.cell.styles.fillColor = [220,252,231];
+              data.cell.styles.textColor = [21,128,61];
+              data.cell.styles.fontStyle = 'bold';
+            } else if (t === 'TIDAK') {
+              data.cell.styles.fillColor = [254,226,226];
+              data.cell.styles.textColor = [185,28,28];
+              data.cell.styles.fontStyle = 'bold';
+            }
+          }
+        }
+      },
+      columnStyles: {
+        0: { cellWidth: 7 },
+        1: { cellWidth: 17 },
+        2: { cellWidth: 'auto', halign: 'left' },
+        3: { cellWidth: 29 },
+        4: { cellWidth: 13 },
+        5: { cellWidth: 9 },
+        6: { cellWidth: 14 },
+        7: { cellWidth: 14 },
+        8: { cellWidth: 13 },
+        9: { cellWidth: 16 }
+      },
+      didDrawPage: () => {
+        // Redraw header on each page
+        drawComplianceHeader(doc, margin, contentW, pageW, 'COMPLIANCE REPORT SUMMARY');
+      }
+    });
+
+    // ============ FOOTER (page numbers + timestamp) ============
+    const totalPages = doc.internal.getNumberOfPages();
+    for (let p = 1; p <= totalPages; p++) {
+      doc.setPage(p);
+      doc.setFontSize(8);
+      doc.setTextColor(120, 120, 120);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`CBR-Mobile ${APP_VERSION} · Compliance Report · Generated ${formatDateTimeID(new Date().toISOString())}`, margin, pageH - 7);
+      doc.text(`${p} / ${totalPages}`, pageW - margin, pageH - 7, { align: 'right' });
+    }
+
+    // ============ SAVE ============
+    const periodTag = (state.filter.start || state.filter.end)
+      ? `${(state.filter.start || '').replace(/-/g,'')}-${(state.filter.end || '').replace(/-/g,'')}`
+      : 'all';
+    const filename = `Compliance-Report-${periodTag}-${new Date().toISOString().slice(0,10).replace(/-/g,'')}.pdf`;
+    doc.save(filename);
+    toast('Compliance Report berhasil dibuat', 'success');
+  }
+
+  // Compliance header (reuses BA/PPA logos; different title from per-point PDF)
+  function drawComplianceHeader(doc, margin, contentW, pageW, titleText) {
+    doc.setFontSize(8);
+    doc.setTextColor(0, 0, 0);
+    doc.setFont('helvetica', 'normal');
+    doc.text(state.settings.docCode + ' · SUMMARY', pageW - margin, 10, { align: 'right' });
+
+    const headerY = 13;
+    const headerH = 20;
+    const colBA = contentW * 0.30;
+    const colTitle = contentW * 0.44;
+    const colPPA = contentW * 0.26;
+
+    doc.setDrawColor(0, 0, 0);
+    doc.setLineWidth(0.3);
+    doc.rect(margin, headerY, colBA, headerH);
+    doc.rect(margin + colBA, headerY, colTitle, headerH);
+    doc.rect(margin + colBA + colTitle, headerY, colPPA, headerH);
+
+    // BA logo
+    let baLoaded = false;
+    if (state.logos.ba) {
+      const baMaxH = headerH - 4;
+      const baMaxW = colBA - 4;
+      const baAspect = 597 / 114;
+      let baW = baMaxH * baAspect;
+      let baH = baMaxH;
+      if (baW > baMaxW) { baW = baMaxW; baH = baW / baAspect; }
+      const baX = margin + (colBA - baW) / 2;
+      const baY = headerY + (headerH - baH) / 2;
+      try { doc.addImage(state.logos.ba, 'PNG', baX, baY, baW, baH, undefined, 'FAST'); baLoaded = true; } catch(e){}
+    }
+    if (!baLoaded) {
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
+      doc.text('Bukit', margin + colBA/2 - 5, headerY + headerH/2 + 1, { align: 'center' });
+      doc.setTextColor(227, 6, 19);
+      doc.text('Asam', margin + colBA/2 + 6, headerY + headerH/2 + 1, { align: 'center' });
+    }
+
+    // Center title - COMPLIANCE REPORT
+    doc.setTextColor(0, 0, 0);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    const titleX = margin + colBA + colTitle / 2;
+    doc.text('LAPORAN RINGKASAN', titleX, headerY + 7, { align: 'center' });
+    doc.text(titleText, titleX, headerY + 12, { align: 'center' });
+    doc.setFontSize(8);
+    doc.setFont('helvetica', 'normal');
+    doc.text('Pengujian DCP-CBR', titleX, headerY + 17, { align: 'center' });
+
+    // PPA logo
+    const ppaColX = margin + colBA + colTitle;
+    let ppaLoaded = false;
+    if (state.logos.ppa) {
+      const ppaAspect = 296 / 400;
+      const ppaMaxH = headerH - 3;
+      const ppaMaxW = colPPA - 4;
+      let ppaH = ppaMaxH;
+      let ppaW = ppaH * ppaAspect;
+      if (ppaW > ppaMaxW) { ppaW = ppaMaxW; ppaH = ppaW / ppaAspect; }
+      const ppaX = ppaColX + (colPPA - ppaW) / 2;
+      const ppaY = headerY + (headerH - ppaH) / 2;
+      try { doc.addImage(state.logos.ppa, 'PNG', ppaX, ppaY, ppaW, ppaH, undefined, 'FAST'); ppaLoaded = true; } catch(e){}
+    }
+    if (!ppaLoaded) {
+      doc.setTextColor(0, 0, 0); doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
+      doc.text('PPA', ppaColX + colPPA/2, headerY + headerH/2 + 2, { align: 'center' });
+    }
+  }
+
+  // Short date format for compliance table (DD/MM/YY)
+  function formatDateShort(iso) {
+    if (!iso) return '—';
+    try {
+      const d = new Date(iso);
+      const dd = String(d.getDate()).padStart(2,'0');
+      const mm = String(d.getMonth() + 1).padStart(2,'0');
+      const yy = String(d.getFullYear()).slice(-2);
+      return `${dd}/${mm}/${yy}`;
+    } catch (e) { return iso; }
+  }
+
   /* ============ Render chart for PDF (offscreen) ============ */
   function renderChartForPDF(computed) {
     return new Promise((resolve) => {
@@ -1309,6 +2181,9 @@
 
   /* ================== INIT ================== */
   function init() {
+    // v1.4: apply theme early (before anything renders)
+    applyTheme(state.theme);
+
     // Bind nav
     document.querySelectorAll('.nav-item').forEach(btn => {
       btn.addEventListener('click', () => navigateTo(btn.dataset.page));
@@ -1321,6 +2196,42 @@
     document.getElementById('btn-view-result').addEventListener('click', () => navigateTo('result'));
     document.getElementById('btn-save-settings').addEventListener('click', saveSettingsFromForm);
     document.getElementById('btn-clear-history').addEventListener('click', clearAllHistory);
+
+    // v1.4: GPS button
+    const btnGPS = document.getElementById('btn-gps-capture');
+    if (btnGPS) btnGPS.addEventListener('click', captureGPS);
+
+    // v1.4: Theme toggle buttons
+    document.querySelectorAll('.theme-opt').forEach(btn => {
+      btn.addEventListener('click', () => applyTheme(btn.dataset.theme));
+    });
+
+    // v1.4: Filter inputs (date range)
+    const filterStart = document.getElementById('filter-date-start');
+    const filterEnd = document.getElementById('filter-date-end');
+    if (filterStart) filterStart.addEventListener('change', (e) => {
+      state.filter.start = e.target.value || '';
+      saveFilter(state.filter);
+      renderHistory();
+    });
+    if (filterEnd) filterEnd.addEventListener('change', (e) => {
+      state.filter.end = e.target.value || '';
+      saveFilter(state.filter);
+      renderHistory();
+    });
+
+    // v1.4: Filter reset
+    const btnFilterReset = document.getElementById('btn-filter-reset');
+    if (btnFilterReset) btnFilterReset.addEventListener('click', () => {
+      state.filter = { start: '', end: '' };
+      saveFilter(state.filter);
+      renderHistory();
+      toast('Filter direset', 'info');
+    });
+
+    // v1.4: Compliance report button
+    const btnRep = document.getElementById('btn-compliance-report');
+    if (btnRep) btnRep.addEventListener('click', generateComplianceReport);
 
     // Bind header form
     bindHeaderForm();
@@ -1338,7 +2249,7 @@
       state.header = { ...defaultHeader(), ...draft.header };
       state.rows = migrateRows(draft.rows);
     } else {
-      state.rows = defaultRows();
+      state.rows = defaultRows(state.header.metode);
     }
 
     populateHeader();
