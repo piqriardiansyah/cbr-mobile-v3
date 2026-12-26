@@ -843,10 +843,10 @@ body {
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border-top: 1px solid var(--border);
-  padding: 8px 8px calc(8px + var(--safe-bot));
+  padding: 8px 4px calc(8px + var(--safe-bot));
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 2px;
   z-index: 100;
 }
 .nav-item {
@@ -1257,6 +1257,143 @@ body {
 /* Hidden helper */
 .hidden { display: none !important; }
 
+/* ================== PETA (v1.6) ================== */
+#page-peta { padding: 0 !important; height: calc(100vh - 68px - var(--safe-top) - var(--safe-bot) - 60px); position: relative; display: none; }
+#page-peta.active { display: block !important; }
+.peta-wrap { position: absolute; inset: 0; overflow: hidden; background: var(--bg-elev); }
+#peta-map { position: absolute; inset: 0; background: #1b2838; z-index: 1; }
+
+/* Leaflet overrides */
+.leaflet-container { background: #1b2838 !important; font-family: 'DM Sans', sans-serif; }
+.leaflet-control-attribution { background: rgba(0,0,0,0.5) !important; color: rgba(255,255,255,0.7) !important; font-size: 9px !important; padding: 2px 6px !important; }
+.leaflet-control-attribution a { color: rgba(255,255,255,0.9) !important; }
+.leaflet-popup-content-wrapper { background: var(--bg-card) !important; color: var(--text) !important; border-radius: 12px !important; border: 1px solid var(--border); box-shadow: var(--shadow-pop) !important; }
+.leaflet-popup-tip { background: var(--bg-card) !important; }
+.leaflet-popup-close-button { color: var(--text-mute) !important; }
+
+/* Floating overlay controls */
+.peta-stats { position: absolute; top: 12px; left: 12px; background: rgba(15,22,38,0.92); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--border); border-radius: 12px; padding: 7px 11px; display: flex; gap: 12px; z-index: 400; }
+[data-theme="light"] .peta-stats { background: rgba(255,255,255,0.92); }
+.peta-stat { display: flex; flex-direction: column; gap: 1px; }
+.peta-stat-num { font-size: 14px; font-weight: 800; color: var(--text); font-family: 'JetBrains Mono', monospace; line-height: 1; }
+.peta-stat-num.ok { color: var(--success); }
+.peta-stat-num.no { color: var(--danger); }
+.peta-stat-lbl { font-size: 8px; color: var(--text-mute); letter-spacing: 1.2px; text-transform: uppercase; font-weight: 600; }
+
+.peta-layer-sw { position: absolute; top: 12px; right: 12px; background: rgba(15,22,38,0.92); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--border); border-radius: 10px; padding: 3px; display: flex; gap: 2px; z-index: 400; }
+[data-theme="light"] .peta-layer-sw { background: rgba(255,255,255,0.92); }
+.peta-layer-sw button { background: transparent; border: none; padding: 6px 10px; font-size: 11px; font-weight: 600; color: var(--text-mute); border-radius: 7px; cursor: pointer; font-family: inherit; }
+.peta-layer-sw button.active { background: var(--grad-1); color: white; }
+
+.peta-fab { position: absolute; width: 44px; height: 44px; background: rgba(15,22,38,0.92); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--border); border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--text); z-index: 400; cursor: pointer; transition: transform 0.15s; }
+[data-theme="light"] .peta-fab { background: rgba(255,255,255,0.92); }
+.peta-fab:active { transform: scale(0.92); }
+.peta-fab svg { width: 20px; height: 20px; }
+.peta-fab.primary { background: var(--grad-1); border: none; color: white; box-shadow: 0 4px 12px rgba(233,64,37,0.35); }
+.peta-fab.gps { top: 62px; right: 12px; color: var(--info); }
+.peta-fab.filter { top: 110px; right: 12px; }
+.peta-fab.layers { top: 158px; right: 12px; }
+.peta-fab.fit { top: 206px; right: 12px; }
+.peta-fab .fab-badge { position: absolute; top: -5px; right: -5px; background: var(--warn); color: #141828; font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 10px; min-width: 16px; text-align: center; border: 2px solid var(--bg); }
+
+/* Onboarding card */
+.peta-onboard { position: absolute; left: 20px; right: 20px; top: 50%; transform: translateY(-50%); background: linear-gradient(145deg, rgba(243,146,0,0.95), rgba(233,64,37,0.95)); border: 2px solid rgba(255,220,100,0.6); border-radius: 20px; padding: 24px 20px; z-index: 450; box-shadow: 0 12px 40px rgba(233,64,37,0.5), 0 0 60px rgba(243,146,0,0.4); color: white; text-align: center; animation: onboardPulse 2.5s ease-in-out infinite; }
+@keyframes onboardPulse { 0%,100% { box-shadow: 0 12px 40px rgba(233,64,37,0.5), 0 0 60px rgba(243,146,0,0.4); } 50% { box-shadow: 0 12px 40px rgba(233,64,37,0.6), 0 0 90px rgba(243,146,0,0.7); } }
+.peta-onboard-close { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; background: rgba(0,0,0,0.3); border: none; border-radius: 50%; color: white; font-size: 16px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.peta-onboard-icon { width: 60px; height: 60px; background: rgba(255,255,255,0.2); border: 2px solid rgba(255,255,255,0.5); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 12px; }
+.peta-onboard-icon svg { width: 28px; height: 28px; }
+.peta-onboard-title { font-size: 18px; font-weight: 800; margin-bottom: 6px; }
+.peta-onboard-desc { font-size: 12px; opacity: 0.9; margin-bottom: 14px; line-height: 1.5; }
+.peta-onboard-btn { display: block; width: 100%; padding: 12px 14px; background: white; color: var(--accent); border: none; border-radius: 12px; font-weight: 700; font-size: 14px; cursor: pointer; font-family: inherit; box-shadow: 0 4px 12px rgba(0,0,0,0.2); margin-bottom: 10px; }
+.peta-onboard-chips { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.peta-onboard-chip { font-size: 10px; background: rgba(0,0,0,0.25); padding: 3px 8px; border-radius: 10px; font-weight: 600; letter-spacing: 0.3px; }
+
+/* Bottom sheet (layers, filter) */
+.peta-sheet-bg { position: absolute; inset: 0; background: rgba(0,0,0,0.4); z-index: 500; opacity: 0; pointer-events: none; transition: opacity 0.25s; }
+.peta-sheet-bg.open { opacity: 1; pointer-events: auto; }
+.peta-sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--bg-elev); border-top-left-radius: 20px; border-top-right-radius: 20px; padding: 10px 16px 20px; z-index: 510; max-height: 70%; overflow-y: auto; transform: translateY(100%); transition: transform 0.3s cubic-bezier(0.2,0.9,0.3,1); border-top: 1px solid var(--border); }
+.peta-sheet.open { transform: translateY(0); }
+.peta-sheet-handle { width: 36px; height: 4px; background: var(--border-hi); border-radius: 2px; margin: 0 auto 12px; }
+.peta-sheet-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.peta-sheet-title { font-size: 15px; font-weight: 700; color: var(--text); }
+.peta-sheet-sub { font-size: 11px; color: var(--text-mute); margin-left: 6px; }
+.peta-sheet-btn { background: var(--grad-1); color: white; border: none; border-radius: 10px; padding: 7px 12px; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit; }
+.peta-sheet-btn.ghost { background: transparent; color: var(--text-mute); border: 1px solid var(--border); }
+
+/* Overlay card in layer panel */
+.overlay-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 14px; padding: 12px; margin-bottom: 10px; }
+.overlay-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.overlay-swatch { width: 24px; height: 24px; border-radius: 6px; flex-shrink: 0; border: 2px solid rgba(255,255,255,0.2); }
+.overlay-name { flex: 1; min-width: 0; }
+.overlay-name-main { font-size: 13px; font-weight: 700; color: var(--text); font-family: 'JetBrains Mono', monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overlay-name-sub { font-size: 10px; color: var(--text-mute); margin-top: 1px; }
+.overlay-toggle { width: 42px; height: 24px; background: var(--border); border: none; border-radius: 12px; position: relative; cursor: pointer; transition: background 0.2s; flex-shrink: 0; }
+.overlay-toggle.on { background: var(--success); }
+.overlay-toggle::after { content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; background: white; border-radius: 50%; transition: transform 0.2s; }
+.overlay-toggle.on::after { transform: translateX(18px); }
+.overlay-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 11px; color: var(--text-mute); }
+.overlay-row label { min-width: 54px; font-weight: 600; letter-spacing: 0.3px; text-transform: uppercase; font-size: 10px; }
+.overlay-opacity { flex: 1; -webkit-appearance: none; appearance: none; height: 4px; background: var(--border); border-radius: 2px; outline: none; }
+.overlay-opacity::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; background: var(--accent); border-radius: 50%; cursor: pointer; border: 2px solid white; box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
+.overlay-opacity::-moz-range-thumb { width: 18px; height: 18px; background: var(--accent); border-radius: 50%; cursor: pointer; border: 2px solid white; }
+.overlay-pct { min-width: 32px; text-align: right; font-weight: 700; color: var(--text); font-family: 'JetBrains Mono', monospace; font-size: 11px; }
+.overlay-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 6px 8px; background: var(--bg-card-2); border-radius: 8px; margin: 8px 0; }
+.overlay-stat { text-align: center; }
+.overlay-stat-n { font-size: 12px; font-weight: 700; color: var(--text); font-family: 'JetBrains Mono', monospace; display: block; }
+.overlay-stat-l { font-size: 8px; color: var(--text-mute); text-transform: uppercase; letter-spacing: 0.5px; margin-top: 1px; }
+.overlay-actions { display: flex; gap: 6px; margin-top: 6px; }
+.overlay-act-btn { flex: 1; padding: 7px; background: var(--bg-card-2); border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit; display: flex; align-items: center; justify-content: center; gap: 4px; }
+.overlay-act-btn.danger { color: var(--danger); border-color: rgba(239,68,68,0.3); }
+.overlay-color-picker { display: flex; gap: 5px; flex-wrap: wrap; }
+.overlay-color-dot { width: 22px; height: 22px; border-radius: 50%; cursor: pointer; border: 2px solid rgba(255,255,255,0.2); }
+.overlay-color-dot.active { border-color: white; box-shadow: 0 0 0 2px var(--accent); }
+
+.overlay-empty { text-align: center; padding: 30px 20px; color: var(--text-mute); font-size: 13px; }
+
+/* Filter options */
+.filter-group { margin-bottom: 14px; }
+.filter-label { font-size: 11px; font-weight: 700; color: var(--text-mute); text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 8px; }
+.filter-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.filter-chip { padding: 7px 12px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 18px; font-size: 12px; font-weight: 600; color: var(--text-mute); cursor: pointer; font-family: inherit; }
+.filter-chip.active { background: var(--grad-1); color: white; border-color: transparent; }
+
+/* Marker divIcon */
+.cbr-marker { display: flex; flex-direction: column; align-items: center; cursor: pointer; }
+.cbr-marker-pin { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: 3px solid white; box-shadow: 0 3px 8px rgba(0,0,0,0.5); font-size: 11px; font-weight: 800; color: white; font-family: 'JetBrains Mono', monospace; }
+.cbr-marker-pin.circle { border-radius: 50%; }
+.cbr-marker-pin.square { border-radius: 6px; }
+.cbr-marker-pin.ok { background: linear-gradient(135deg, #22c55e, #16a34a); }
+.cbr-marker-pin.no { background: linear-gradient(135deg, #ef4444, #dc2626); }
+.cbr-marker-lbl { font-size: 10px; color: white; background: rgba(0,0,0,0.75); padding: 1px 5px; border-radius: 3px; margin-top: 3px; font-family: 'JetBrains Mono', monospace; font-weight: 600; white-space: nowrap; }
+
+/* Popup content */
+.cbr-popup { min-width: 200px; padding: 2px; }
+.cbr-popup-title { font-size: 13px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
+.cbr-popup-row { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 3px; color: var(--text-mute); }
+.cbr-popup-row strong { color: var(--text); font-family: 'JetBrains Mono', monospace; }
+.cbr-popup-badge { display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; margin-top: 2px; }
+.cbr-popup-badge.ok { background: rgba(74,222,128,0.2); color: var(--success); }
+.cbr-popup-badge.no { background: rgba(239,68,68,0.2); color: var(--danger); }
+.cbr-popup-btn { display: block; width: 100%; margin-top: 8px; padding: 7px; background: var(--grad-1); color: white; border: none; border-radius: 8px; font-size: 11px; font-weight: 700; cursor: pointer; font-family: inherit; }
+
+/* Contour label (Leaflet divIcon) — editable on double click */
+.contour-lbl { font-size: 10px; font-weight: 700; color: #fde047; background: rgba(0,0,0,0.75); padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(253,224,71,0.4); white-space: nowrap; font-family: 'JetBrains Mono', monospace; cursor: move; pointer-events: auto; }
+.contour-lbl:hover { background: rgba(0,0,0,0.9); }
+.contour-lbl.editing { background: white; color: black; border-color: var(--accent); }
+
+/* Loader for lazy load */
+.peta-loader { position: absolute; inset: 0; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 999; gap: 14px; }
+.peta-loader-spin { width: 36px; height: 36px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.peta-loader-text { font-size: 13px; color: var(--text-mute); }
+
+/* Chip for minimized overlay */
+.overlay-chip { position: absolute; bottom: 12px; left: 12px; background: rgba(15,22,38,0.95); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1.5px solid var(--accent-2); border-radius: 12px; padding: 8px 10px; display: flex; align-items: center; gap: 8px; z-index: 400; max-width: calc(100% - 100px); box-shadow: 0 4px 12px rgba(243,146,0,0.25); cursor: pointer; }
+[data-theme="light"] .overlay-chip { background: rgba(255,255,255,0.95); }
+.overlay-chip-dot { width: 10px; height: 10px; background: var(--warn); border: 2px solid var(--accent-2); border-radius: 3px; flex-shrink: 0; }
+.overlay-chip-txt { font-size: 11px; color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overlay-chip-txt strong { color: var(--warn); font-family: 'JetBrains Mono', monospace; }
+
 /* Scrollbar styling */
 .main::-webkit-scrollbar { width: 6px; }
 .main::-webkit-scrollbar-track { background: transparent; }
@@ -1646,7 +1783,7 @@ body {
             </svg>
           </div>
           <div class="about-name">CBR-Mobile</div>
-          <div class="about-ver">v1.5.0 · Build 2026.12</div>
+          <div class="about-ver">v1.6.0 · Build 2026.12</div>
           <div class="about-desc">Aplikasi perhitungan California Bearing Ratio dari Uji Dynamic Cone Penetrometer untuk Geotechnical Engineer PT Putra Perkasa Abadi Jobsite PT Bukit Asam Tbk.</div>
           <div class="about-partners">
             <div class="partner-block">
@@ -1672,6 +1809,140 @@ body {
       </button>
     </section>
 
+    <!-- ============ PETA (v1.6) ============ -->
+    <section class="page" id="page-peta">
+      <div class="peta-wrap">
+        <div id="peta-map"></div>
+
+        <!-- Lazy-load loader (shown until Leaflet is ready) -->
+        <div id="peta-loader" class="peta-loader">
+          <div class="peta-loader-spin"></div>
+          <div class="peta-loader-text">Memuat peta...</div>
+        </div>
+
+        <!-- Stats bar top-left -->
+        <div class="peta-stats" id="peta-stats" style="display:none">
+          <div class="peta-stat"><div class="peta-stat-num" id="peta-stat-total">0</div><div class="peta-stat-lbl">Titik</div></div>
+          <div class="peta-stat"><div class="peta-stat-num ok" id="peta-stat-ok">0</div><div class="peta-stat-lbl">Sesuai</div></div>
+          <div class="peta-stat"><div class="peta-stat-num no" id="peta-stat-no">0</div><div class="peta-stat-lbl">Tidak</div></div>
+        </div>
+
+        <!-- Layer switcher top-right -->
+        <div class="peta-layer-sw" id="peta-layer-sw" style="display:none">
+          <button class="active" data-base="sat">Satellite</button>
+          <button data-base="osm">Street</button>
+        </div>
+
+        <!-- FABs right side -->
+        <button class="peta-fab gps" id="peta-fab-gps" title="Lokasi saya" style="display:none">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/>
+            <line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/>
+            <line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/>
+          </svg>
+        </button>
+        <button class="peta-fab filter" id="peta-fab-filter" title="Filter" style="display:none">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
+          </svg>
+        </button>
+        <button class="peta-fab layers primary" id="peta-fab-layers" title="Layer overlay" style="display:none">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+            <polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>
+          </svg>
+          <span class="fab-badge" id="peta-fab-layers-badge" style="display:none">0</span>
+        </button>
+        <button class="peta-fab fit" id="peta-fab-fit" title="Tampilkan semua" style="display:none">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/>
+            <line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
+          </svg>
+        </button>
+
+        <!-- Onboarding card (initial) -->
+        <div class="peta-onboard" id="peta-onboard" style="display:none">
+          <button class="peta-onboard-close" id="peta-onboard-close" title="Tutup">✕</button>
+          <div class="peta-onboard-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+          </div>
+          <div class="peta-onboard-title">Upload Overlay Peta</div>
+          <div class="peta-onboard-desc">Tap 'Upload Overlay' untuk tambah kontur peta dari DXF (kontur elevasi, hauling road, boundary pit)</div>
+          <button class="peta-onboard-btn" id="peta-onboard-btn">
+            📤 Pilih File DXF (max 10 MB)
+          </button>
+          <div class="peta-onboard-chips">
+            <span class="peta-onboard-chip">UTM Zone 48S</span>
+            <span class="peta-onboard-chip">Max 5 overlay</span>
+            <span class="peta-onboard-chip">Simpan offline</span>
+          </div>
+        </div>
+
+        <!-- Overlay chip (minimized, bottom-left) -->
+        <div class="overlay-chip" id="overlay-chip" style="display:none">
+          <div class="overlay-chip-dot"></div>
+          <div class="overlay-chip-txt" id="overlay-chip-txt">—</div>
+        </div>
+
+        <!-- Hidden file input -->
+        <input type="file" id="peta-file-input" accept=".dxf" style="display:none" />
+      </div>
+
+      <!-- Bottom sheet: Layers -->
+      <div class="peta-sheet-bg" id="peta-sheet-layers-bg"></div>
+      <div class="peta-sheet" id="peta-sheet-layers">
+        <div class="peta-sheet-handle"></div>
+        <div class="peta-sheet-header">
+          <div>
+            <span class="peta-sheet-title">Overlay Peta</span>
+            <span class="peta-sheet-sub" id="layers-count">(0 / 5)</span>
+          </div>
+          <button class="peta-sheet-btn" id="peta-sheet-upload-btn">+ Upload DXF</button>
+        </div>
+        <div id="layers-list">
+          <div class="overlay-empty">Belum ada overlay. Upload file DXF untuk mulai.</div>
+        </div>
+      </div>
+
+      <!-- Bottom sheet: Filter -->
+      <div class="peta-sheet-bg" id="peta-sheet-filter-bg"></div>
+      <div class="peta-sheet" id="peta-sheet-filter">
+        <div class="peta-sheet-handle"></div>
+        <div class="peta-sheet-header">
+          <div><span class="peta-sheet-title">Filter Titik Uji</span></div>
+          <button class="peta-sheet-btn ghost" id="peta-filter-reset">Reset</button>
+        </div>
+        <div class="filter-group">
+          <div class="filter-label">Metode</div>
+          <div class="filter-chips" id="filter-metode">
+            <div class="filter-chip active" data-val="all">Semua</div>
+            <div class="filter-chip" data-val="sepu">SE Menteri PU</div>
+            <div class="filter-chip" data-val="astm">ASTM D6951</div>
+          </div>
+        </div>
+        <div class="filter-group">
+          <div class="filter-label">Status</div>
+          <div class="filter-chips" id="filter-status">
+            <div class="filter-chip active" data-val="all">Semua</div>
+            <div class="filter-chip" data-val="sesuai">Sesuai</div>
+            <div class="filter-chip" data-val="tidak">Tidak Sesuai</div>
+          </div>
+        </div>
+        <div class="filter-group">
+          <div class="filter-label">Periode</div>
+          <div class="filter-chips" id="filter-period">
+            <div class="filter-chip active" data-val="all">Semua</div>
+            <div class="filter-chip" data-val="7">7 hari</div>
+            <div class="filter-chip" data-val="30">30 hari</div>
+            <div class="filter-chip" data-val="90">90 hari</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
   </main>
 
   <!-- ============ BOTTOM NAV ============ -->
@@ -1690,6 +1961,13 @@ body {
         <line x1="6" y1="20" x2="6" y2="14"/>
       </svg>
       <span class="nav-item-label">Hasil</span>
+    </button>
+    <button class="nav-item" data-page="peta">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+        <circle cx="12" cy="10" r="3"/>
+      </svg>
+      <span class="nav-item-label">Peta</span>
     </button>
     <button class="nav-item" data-page="history">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

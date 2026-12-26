@@ -7,7 +7,7 @@
   'use strict';
 
   /* ================== CONSTANTS ================== */
-  const APP_VERSION = 'v1.5.0';
+  const APP_VERSION = 'v1.6.0';
   const STORAGE_KEYS = {
     HISTORY: 'cbr_mobile_history_v1',
     SETTINGS: 'cbr_mobile_settings_v1',
@@ -574,6 +574,7 @@
     if (page === 'history') renderHistory();
     if (page === 'result') renderResult();
     if (page === 'settings') populateSettings();
+    if (page === 'peta') Peta.open();
   }
 
   /* ================== RENDERERS ================== */
@@ -2259,6 +2260,829 @@
     // Preload logos for PDF (cached after first load)
     preloadLogos();
   }
+
+  /* ============================================================================
+   * PETA MODULE (v1.6) - Map + DXF overlay support
+   * ========================================================================= */
+  const Peta = (() => {
+    const LEAFLET_CSS = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';
+    const LEAFLET_JS = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
+    const MAX_OVERLAYS = 5;
+    const MAX_DXF_BYTES = 10 * 1024 * 1024; // 10 MB
+    const DEFAULT_CENTER = [-3.754, 103.767]; // Tanjung Enim
+    const DEFAULT_ZOOM = 14;
+    const COLOR_PALETTE = ['#fde047', '#f97316', '#22c55e', '#60a5fa', '#a855f7', '#f43f5e', '#06b6d4'];
+
+    let map = null;
+    let baseLayerSat = null;
+    let baseLayerOsm = null;
+    let currentBase = 'sat';
+    let markersLayer = null;
+    let overlays = []; // {id, name, color, opacity, visible, leafletLayer, bounds, data, stats}
+    let isLoaded = false;
+    let isLoading = false;
+    let filterState = { metode: 'all', status: 'all', period: 'all' };
+    let onboardDismissed = false;
+
+    /* ---------- Lazy loader ---------- */
+    function loadScript(src) {
+      return new Promise((resolve, reject) => {
+        if (document.querySelector('script[src="' + src + '"]')) return resolve();
+        const s = document.createElement('script');
+        s.src = src; s.async = true;
+        s.onload = resolve; s.onerror = () => reject(new Error('Failed: ' + src));
+        document.head.appendChild(s);
+      });
+    }
+    function loadCSS(href) {
+      return new Promise((resolve) => {
+        if (document.querySelector('link[href="' + href + '"]')) return resolve();
+        const l = document.createElement('link');
+        l.rel = 'stylesheet'; l.href = href;
+        l.onload = resolve; l.onerror = resolve; // don't fail on CSS
+        document.head.appendChild(l);
+      });
+    }
+
+    async function ensureLeaflet() {
+      if (window.L) return;
+      await loadCSS(LEAFLET_CSS);
+      await loadScript(LEAFLET_JS);
+    }
+
+    /* ---------- UTM Zone 48S → WGS84 ----------
+     * Inverse Transverse Mercator (minimal, enough for Zone 48S Sumatera Selatan).
+     * Based on Snyder (1987) "Map Projections — A Working Manual" formulas.
+     */
+    function utmToLatLng(easting, northing, zone = 48, isSouth = true) {
+      const a = 6378137.0;           // WGS84 semi-major axis
+      const f = 1 / 298.257223563;   // flattening
+      const k0 = 0.9996;
+      const e2 = f * (2 - f);
+      const ep2 = e2 / (1 - e2);
+      const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+
+      const x = easting - 500000.0;
+      let y = northing;
+      if (isSouth) y -= 10000000.0;
+
+      const lon0 = ((zone - 1) * 6 - 180 + 3) * Math.PI / 180;
+
+      const M = y / k0;
+      const mu = M / (a * (1 - e2/4 - 3*e2*e2/64 - 5*e2*e2*e2/256));
+
+      const phi1 = mu
+        + (3*e1/2 - 27*e1*e1*e1/32) * Math.sin(2*mu)
+        + (21*e1*e1/16 - 55*e1*e1*e1*e1/32) * Math.sin(4*mu)
+        + (151*e1*e1*e1/96) * Math.sin(6*mu);
+
+      const sinP = Math.sin(phi1);
+      const cosP = Math.cos(phi1);
+      const tanP = Math.tan(phi1);
+      const N1 = a / Math.sqrt(1 - e2 * sinP * sinP);
+      const T1 = tanP * tanP;
+      const C1 = ep2 * cosP * cosP;
+      const R1 = a * (1 - e2) / Math.pow(1 - e2 * sinP * sinP, 1.5);
+      const D = x / (N1 * k0);
+
+      const lat = phi1 - (N1 * tanP / R1) * (
+        D*D/2
+        - (5 + 3*T1 + 10*C1 - 4*C1*C1 - 9*ep2) * D*D*D*D / 24
+        + (61 + 90*T1 + 298*C1 + 45*T1*T1 - 252*ep2 - 3*C1*C1) * D*D*D*D*D*D / 720
+      );
+      const lon = lon0 + (
+        D
+        - (1 + 2*T1 + C1) * D*D*D / 6
+        + (5 - 2*C1 + 28*T1 - 3*C1*C1 + 8*ep2 + 24*T1*T1) * D*D*D*D*D / 120
+      ) / cosP;
+
+      return [lat * 180 / Math.PI, lon * 180 / Math.PI];
+    }
+
+    /* ---------- Minimal DXF parser ----------
+     * Supports LWPOLYLINE, POLYLINE+VERTEX, LINE, TEXT, MTEXT.
+     * Returns { polylines: [[{x,y,z},...],...], lines: [...], texts: [...], layers: Set, bounds }
+     */
+    function parseDXF(text) {
+      // Normalize line endings
+      const lines = text.split(/\r?\n/).map(s => s.trim());
+      // Group codes come in pairs: group code line, then value line
+      const pairs = [];
+      for (let i = 0; i < lines.length - 1; i += 2) {
+        const code = parseInt(lines[i], 10);
+        if (isNaN(code)) continue;
+        pairs.push([code, lines[i + 1] || '']);
+      }
+
+      // Find ENTITIES section
+      const result = { polylines: [], lines: [], texts: [], layers: new Set() };
+      let inEntities = false;
+      let i = 0;
+      while (i < pairs.length) {
+        const [code, val] = pairs[i];
+        if (code === 0 && val === 'SECTION') {
+          const next = pairs[i + 1];
+          if (next && next[0] === 2 && next[1] === 'ENTITIES') { inEntities = true; i += 2; continue; }
+        }
+        if (inEntities && code === 0 && val === 'ENDSEC') break;
+        if (!inEntities) { i++; continue; }
+
+        if (code === 0) {
+          const type = val;
+          // Collect entity properties until next entity marker (code 0)
+          const props = {};
+          let j = i + 1;
+          while (j < pairs.length && pairs[j][0] !== 0) {
+            const [c, v] = pairs[j];
+            if (!(c in props)) props[c] = [];
+            props[c].push(v);
+            j++;
+          }
+
+          const layer = props[8] ? props[8][0] : '0';
+          result.layers.add(layer);
+
+          if (type === 'LWPOLYLINE') {
+            const xs = (props[10] || []).map(parseFloat);
+            const ys = (props[20] || []).map(parseFloat);
+            const z = props[38] ? parseFloat(props[38][0]) : 0;
+            const closed = props[70] ? (parseInt(props[70][0]) & 1) === 1 : false;
+            const pts = [];
+            for (let k = 0; k < Math.min(xs.length, ys.length); k++) {
+              if (!isNaN(xs[k]) && !isNaN(ys[k])) pts.push({ x: xs[k], y: ys[k], z });
+            }
+            if (pts.length >= 2) {
+              if (closed) pts.push({ ...pts[0] });
+              result.polylines.push({ pts, layer, z });
+            }
+            i = j; continue;
+          }
+
+          if (type === 'LINE') {
+            const x1 = parseFloat(props[10] && props[10][0]);
+            const y1 = parseFloat(props[20] && props[20][0]);
+            const x2 = parseFloat(props[11] && props[11][0]);
+            const y2 = parseFloat(props[21] && props[21][0]);
+            if (!isNaN(x1) && !isNaN(y1) && !isNaN(x2) && !isNaN(y2)) {
+              result.lines.push({ x1, y1, x2, y2, layer });
+            }
+            i = j; continue;
+          }
+
+          if (type === 'TEXT' || type === 'MTEXT') {
+            const x = parseFloat(props[10] && props[10][0]);
+            const y = parseFloat(props[20] && props[20][0]);
+            let txt = props[1] ? props[1][0] : '';
+            if (type === 'MTEXT') txt = txt.replace(/\\[A-Za-z]+;?/g, '').replace(/[{}]/g, '');
+            if (!isNaN(x) && !isNaN(y) && txt) {
+              result.texts.push({ x, y, text: txt, layer });
+            }
+            i = j; continue;
+          }
+
+          if (type === 'POLYLINE') {
+            // Collect following VERTEX entities until SEQEND
+            const pts = [];
+            let k = j;
+            while (k < pairs.length) {
+              if (pairs[k][0] === 0 && pairs[k][1] === 'SEQEND') { k++; break; }
+              if (pairs[k][0] === 0 && pairs[k][1] === 'VERTEX') {
+                const vp = {};
+                let m = k + 1;
+                while (m < pairs.length && pairs[m][0] !== 0) {
+                  const [c, v] = pairs[m];
+                  if (!(c in vp)) vp[c] = v;
+                  m++;
+                }
+                const vx = parseFloat(vp[10]), vy = parseFloat(vp[20]), vz = parseFloat(vp[30]) || 0;
+                if (!isNaN(vx) && !isNaN(vy)) pts.push({ x: vx, y: vy, z: vz });
+                k = m; continue;
+              }
+              k++;
+            }
+            if (pts.length >= 2) {
+              result.polylines.push({ pts, layer, z: pts[0].z || 0 });
+            }
+            i = k; continue;
+          }
+
+          i = j; continue;
+        }
+        i++;
+      }
+
+      // Compute bounds
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      const upd = (x, y) => {
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+      };
+      result.polylines.forEach(p => p.pts.forEach(pt => upd(pt.x, pt.y)));
+      result.lines.forEach(l => { upd(l.x1, l.y1); upd(l.x2, l.y2); });
+      result.texts.forEach(t => upd(t.x, t.y));
+
+      result.bounds = isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+      result.stats = {
+        polylines: result.polylines.length,
+        lines: result.lines.length,
+        texts: result.texts.length,
+        layerCount: result.layers.size
+      };
+      return result;
+    }
+
+    /* ---------- IndexedDB storage ---------- */
+    const DB_NAME = 'cbr-mobile-peta';
+    const DB_VERSION = 1;
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains('overlays')) {
+            db.createObjectStore('overlays', { keyPath: 'id' });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    async function dbSave(obj) {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction('overlays', 'readwrite');
+        tx.objectStore('overlays').put(obj);
+        tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+      });
+    }
+    async function dbLoadAll() {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction('overlays', 'readonly');
+        const req = tx.objectStore('overlays').getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    async function dbDelete(id) {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction('overlays', 'readwrite');
+        tx.objectStore('overlays').delete(id);
+        tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    /* ---------- Map init ---------- */
+    function initMap() {
+      if (map) return;
+      map = L.map('peta-map', { zoomControl: false, attributionControl: true }).setView(DEFAULT_CENTER, DEFAULT_ZOOM);
+      L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+      baseLayerSat = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 19, attribution: '© Esri' }
+      );
+      baseLayerOsm = L.tileLayer(
+        'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+        { maxZoom: 19, attribution: '© OpenStreetMap' }
+      );
+      baseLayerSat.addTo(map);
+
+      markersLayer = L.layerGroup().addTo(map);
+    }
+
+    function switchBase(type) {
+      if (!map) return;
+      currentBase = type;
+      map.removeLayer(baseLayerSat);
+      map.removeLayer(baseLayerOsm);
+      (type === 'sat' ? baseLayerSat : baseLayerOsm).addTo(map);
+      document.querySelectorAll('#peta-layer-sw button').forEach(b => {
+        b.classList.toggle('active', b.dataset.base === type);
+      });
+    }
+
+    /* ---------- Markers from history ---------- */
+    function getLatLngFromHeader(h) {
+      if (!h || !h.header) return null;
+      if (h.header.coords && h.header.coords.lat && h.header.coords.lng) {
+        return [h.header.coords.lat, h.header.coords.lng];
+      }
+      // Fallback: derive from UTM easting/northing
+      const e = parseFloat(h.header.easting);
+      const n = parseFloat(h.header.northing);
+      if (!isNaN(e) && !isNaN(n) && e > 0 && n > 0) {
+        const isSouth = n > 1000000; // UTM southern hemisphere Y is large
+        try { return utmToLatLng(e, n, 48, isSouth); } catch (_) { return null; }
+      }
+      return null;
+    }
+
+    function renderMarkers() {
+      if (!map || !markersLayer) return;
+      markersLayer.clearLayers();
+      const history = loadHistory();
+      const filtered = history.filter(h => {
+        if (!matchesFilter(h)) return false;
+        return getLatLngFromHeader(h) !== null;
+      });
+      let ok = 0, no = 0;
+      filtered.forEach((h, idx) => {
+        const latLng = getLatLngFromHeader(h);
+        if (!latLng) return;
+        const isAstm = h.header.metode === 'astm';
+        const compliant = h.summary && h.summary.compliant === true;
+        const shapeCls = isAstm ? 'square' : 'circle';
+        const okCls = compliant ? 'ok' : 'no';
+        if (compliant) ok++; else no++;
+        const label = (h.header.lokasi || h.header.titik || 'Titik ' + (idx + 1)).substring(0, 14);
+        const html = `<div class="cbr-marker">
+          <div class="cbr-marker-pin ${shapeCls} ${okCls}">${idx + 1}</div>
+          <div class="cbr-marker-lbl">${escapeHtml(label)}</div>
+        </div>`;
+        const icon = L.divIcon({ html, className: '', iconSize: [60, 50], iconAnchor: [30, 25] });
+        const m = L.marker(latLng, { icon });
+        const popup = buildPopup(h, idx + 1);
+        m.bindPopup(popup, { className: 'cbr-popup-wrap', maxWidth: 260 });
+        markersLayer.addLayer(m);
+      });
+      updateStats(filtered.length, ok, no);
+    }
+
+    function buildPopup(h, num) {
+      const sum = h.summary || {};
+      const metodeLbl = h.header.metode === 'astm' ? 'ASTM D6951' : 'SE Menteri PU';
+      const compliant = sum.compliant === true;
+      const cbrAvg = sum.cbrAvg != null ? sum.cbrAvg.toFixed(2) : '—';
+      const target = h.header.targetCBR || '—';
+      return `<div class="cbr-popup">
+        <div class="cbr-popup-title">#${num} · ${escapeHtml(h.header.lokasi || 'Titik Uji')}</div>
+        <div class="cbr-popup-row"><span>Metode</span><strong>${metodeLbl}</strong></div>
+        <div class="cbr-popup-row"><span>CBR Avg</span><strong>${cbrAvg}%</strong></div>
+        <div class="cbr-popup-row"><span>Target</span><strong>${target}%</strong></div>
+        <div class="cbr-popup-row"><span>Tanggal</span><strong>${(h.header.tanggal || '').substring(0, 10)}</strong></div>
+        <span class="cbr-popup-badge ${compliant ? 'ok' : 'no'}">${compliant ? '✓ SESUAI' : '✗ TIDAK SESUAI'}</span>
+        <button class="cbr-popup-btn" onclick="window.__openHistoryDetail && window.__openHistoryDetail('${h.id}')">Buka Detail →</button>
+      </div>`;
+    }
+
+    function matchesFilter(h) {
+      if (filterState.metode !== 'all' && h.header.metode !== filterState.metode) return false;
+      if (filterState.status === 'sesuai' && !(h.summary && h.summary.compliant)) return false;
+      if (filterState.status === 'tidak' && (h.summary && h.summary.compliant)) return false;
+      if (filterState.period !== 'all') {
+        const days = parseInt(filterState.period);
+        const d = new Date(h.header.tanggal);
+        const cutoff = new Date(Date.now() - days * 86400000);
+        if (d < cutoff) return false;
+      }
+      return true;
+    }
+
+    function updateStats(total, ok, no) {
+      document.getElementById('peta-stat-total').textContent = total;
+      document.getElementById('peta-stat-ok').textContent = ok;
+      document.getElementById('peta-stat-no').textContent = no;
+    }
+
+    function escapeHtml(s) {
+      return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    /* ---------- Overlay (DXF) handling ---------- */
+    async function handleFileUpload(file) {
+      if (!file) return;
+      if (overlays.length >= MAX_OVERLAYS) {
+        toast(`Maksimum ${MAX_OVERLAYS} overlay. Hapus salah satu dulu.`, 'danger');
+        return;
+      }
+      if (file.size > MAX_DXF_BYTES) {
+        toast('File terlalu besar (max 10 MB)', 'danger');
+        return;
+      }
+      if (!/\.dxf$/i.test(file.name)) {
+        toast('Hanya file .dxf yang didukung', 'danger');
+        return;
+      }
+      toast('Memproses DXF...', 'info', 1500);
+      try {
+        const text = await file.text();
+        const parsed = parseDXF(text);
+        if (!parsed.bounds) throw new Error('Tidak ada geometri yang bisa dibaca');
+        const inferredSouth = parsed.bounds.minY > 1000000; // UTM southern hemisphere Y
+        // Project to LatLng
+        const latlngBounds = projectBounds(parsed);
+        const id = 'ov_' + Date.now();
+        const color = COLOR_PALETTE[overlays.length % COLOR_PALETTE.length];
+        const overlayObj = {
+          id, name: file.name, size: file.size, color, opacity: 0.8, visible: true,
+          data: parsed, bounds: latlngBounds, zone: 48, isSouth: inferredSouth,
+          createdAt: Date.now()
+        };
+        overlays.push(overlayObj);
+        await dbSave(sanitizeForDB(overlayObj));
+        drawOverlay(overlayObj);
+        renderLayersList();
+        updateFabBadge();
+        updateOverlayChip();
+        hideOnboarding();
+        // Auto-zoom to extent
+        map.fitBounds(latlngBounds, { padding: [40, 40] });
+        toast(`${file.name} berhasil ditambahkan`, 'success');
+      } catch (err) {
+        console.error('DXF parse error:', err);
+        toast('Gagal memproses DXF: ' + err.message, 'danger');
+      }
+    }
+
+    function sanitizeForDB(obj) {
+      // Clone without Leaflet instances / Set
+      const o = { ...obj };
+      delete o.leafletLayer;
+      const d = obj.data;
+      o.data = {
+        polylines: d.polylines,
+        lines: d.lines,
+        texts: d.texts,
+        layers: Array.from(d.layers),
+        bounds: d.bounds,
+        stats: d.stats
+      };
+      return o;
+    }
+
+    function projectBounds(parsed) {
+      const bb = parsed.bounds;
+      const isSouth = bb.minY > 1000000;
+      const sw = utmToLatLng(bb.minX, bb.minY, 48, isSouth);
+      const ne = utmToLatLng(bb.maxX, bb.maxY, 48, isSouth);
+      return [sw, ne];
+    }
+
+    function drawOverlay(ov) {
+      if (ov.leafletLayer) map.removeLayer(ov.leafletLayer);
+      const group = L.layerGroup();
+      const isSouth = ov.isSouth;
+      const zone = ov.zone || 48;
+      const style = { color: ov.color, weight: 1.6, opacity: ov.opacity, fill: false };
+
+      // Polylines
+      (ov.data.polylines || []).forEach(p => {
+        const latlngs = p.pts.map(pt => utmToLatLng(pt.x, pt.y, zone, isSouth));
+        L.polyline(latlngs, style).addTo(group);
+      });
+      // Lines
+      (ov.data.lines || []).forEach(ln => {
+        const latlngs = [utmToLatLng(ln.x1, ln.y1, zone, isSouth), utmToLatLng(ln.x2, ln.y2, zone, isSouth)];
+        L.polyline(latlngs, style).addTo(group);
+      });
+      // Texts (editable on double click)
+      (ov.data.texts || []).forEach((t, idx) => {
+        const pos = utmToLatLng(t.x, t.y, zone, isSouth);
+        const labelHtml = `<div class="contour-lbl" data-ov="${ov.id}" data-idx="${idx}">${escapeHtml(t.text)}</div>`;
+        const icon = L.divIcon({ html: labelHtml, className: '', iconSize: null, iconAnchor: [0, 0] });
+        const marker = L.marker(pos, { icon, draggable: true });
+        marker.on('dblclick', () => editLabel(ov.id, idx, marker));
+        marker.on('dragend', (e) => {
+          const newLatLng = e.target.getLatLng();
+          // Note: dragging only moves marker visually; original UTM not changed
+          // Could add storage of edited position if needed
+          const i = overlays.findIndex(o => o.id === ov.id);
+          if (i >= 0) {
+            if (!overlays[i].data.textEdits) overlays[i].data.textEdits = {};
+            overlays[i].data.textEdits[idx] = { lat: newLatLng.lat, lng: newLatLng.lng };
+            dbSave(sanitizeForDB(overlays[i])).catch(() => {});
+          }
+        });
+        // Apply stored edit position if present
+        if (ov.data.textEdits && ov.data.textEdits[idx]) {
+          const e = ov.data.textEdits[idx];
+          marker.setLatLng([e.lat, e.lng]);
+        }
+        marker.addTo(group);
+      });
+
+      if (ov.visible) group.addTo(map);
+      ov.leafletLayer = group;
+    }
+
+    function editLabel(ovId, textIdx, marker) {
+      const i = overlays.findIndex(o => o.id === ovId);
+      if (i < 0) return;
+      const current = overlays[i].data.texts[textIdx].text;
+      const newText = prompt('Edit label kontur:', current);
+      if (newText === null || newText === current) return;
+      overlays[i].data.texts[textIdx].text = newText;
+      // Re-render just this marker: easiest is redraw whole overlay
+      drawOverlay(overlays[i]);
+      dbSave(sanitizeForDB(overlays[i])).catch(() => {});
+      toast('Label diperbarui', 'success', 1500);
+    }
+
+    function setOpacity(ovId, val) {
+      const ov = overlays.find(o => o.id === ovId);
+      if (!ov) return;
+      ov.opacity = val;
+      if (ov.leafletLayer) {
+        ov.leafletLayer.eachLayer(l => {
+          if (l.setStyle) l.setStyle({ opacity: val });
+          if (l.getElement && l.getElement()) {
+            const el = l.getElement().querySelector('.contour-lbl');
+            if (el) el.style.opacity = val;
+          }
+        });
+      }
+      dbSave(sanitizeForDB(ov)).catch(() => {});
+    }
+
+    function setColor(ovId, color) {
+      const ov = overlays.find(o => o.id === ovId);
+      if (!ov) return;
+      ov.color = color;
+      drawOverlay(ov);
+      renderLayersList();
+      updateOverlayChip();
+      dbSave(sanitizeForDB(ov)).catch(() => {});
+    }
+
+    function toggleVisible(ovId) {
+      const ov = overlays.find(o => o.id === ovId);
+      if (!ov) return;
+      ov.visible = !ov.visible;
+      if (ov.leafletLayer) {
+        if (ov.visible) ov.leafletLayer.addTo(map);
+        else map.removeLayer(ov.leafletLayer);
+      }
+      renderLayersList();
+      dbSave(sanitizeForDB(ov)).catch(() => {});
+    }
+
+    async function removeOverlay(ovId) {
+      if (!confirm('Hapus overlay ini?')) return;
+      const i = overlays.findIndex(o => o.id === ovId);
+      if (i < 0) return;
+      if (overlays[i].leafletLayer) map.removeLayer(overlays[i].leafletLayer);
+      await dbDelete(ovId).catch(() => {});
+      overlays.splice(i, 1);
+      renderLayersList();
+      updateFabBadge();
+      updateOverlayChip();
+      toast('Overlay dihapus', 'info');
+    }
+
+    function zoomToOverlay(ovId) {
+      const ov = overlays.find(o => o.id === ovId);
+      if (!ov || !ov.bounds) return;
+      map.fitBounds(ov.bounds, { padding: [40, 40] });
+      closeSheet('layers');
+    }
+
+    /* ---------- Layer panel UI ---------- */
+    function renderLayersList() {
+      const list = document.getElementById('layers-list');
+      const count = document.getElementById('layers-count');
+      count.textContent = `(${overlays.length} / ${MAX_OVERLAYS})`;
+      if (overlays.length === 0) {
+        list.innerHTML = '<div class="overlay-empty">Belum ada overlay. Upload file DXF untuk mulai.</div>';
+        return;
+      }
+      list.innerHTML = overlays.map(ov => {
+        const s = ov.data.stats || { polylines: 0, lines: 0, texts: 0, layerCount: 0 };
+        const sizeKB = (ov.size / 1024).toFixed(0);
+        const colors = COLOR_PALETTE.map(c => `<div class="overlay-color-dot ${c === ov.color ? 'active' : ''}" style="background:${c}" data-color="${c}" data-ov="${ov.id}"></div>`).join('');
+        return `<div class="overlay-card" data-ov="${ov.id}">
+          <div class="overlay-card-head">
+            <div class="overlay-swatch" style="background:${ov.color}"></div>
+            <div class="overlay-name">
+              <div class="overlay-name-main">${escapeHtml(ov.name)}</div>
+              <div class="overlay-name-sub">${sizeKB} KB · ${s.layerCount} layer</div>
+            </div>
+            <button class="overlay-toggle ${ov.visible ? 'on' : ''}" data-act="toggle" data-ov="${ov.id}"></button>
+          </div>
+          <div class="overlay-row">
+            <label>Opacity</label>
+            <input type="range" class="overlay-opacity" min="0.1" max="1" step="0.05" value="${ov.opacity}" data-ov="${ov.id}">
+            <span class="overlay-pct">${Math.round(ov.opacity * 100)}%</span>
+          </div>
+          <div class="overlay-row">
+            <label>Warna</label>
+            <div class="overlay-color-picker">${colors}</div>
+          </div>
+          <div class="overlay-stats">
+            <div class="overlay-stat"><span class="overlay-stat-n">${s.polylines}</span><div class="overlay-stat-l">Polyline</div></div>
+            <div class="overlay-stat"><span class="overlay-stat-n">${s.lines}</span><div class="overlay-stat-l">Line</div></div>
+            <div class="overlay-stat"><span class="overlay-stat-n">${s.texts}</span><div class="overlay-stat-l">Label</div></div>
+            <div class="overlay-stat"><span class="overlay-stat-n">${s.layerCount}</span><div class="overlay-stat-l">Layer</div></div>
+          </div>
+          <div class="overlay-actions">
+            <button class="overlay-act-btn" data-act="zoom" data-ov="${ov.id}">⤢ Zoom ke Layer</button>
+            <button class="overlay-act-btn danger" data-act="remove" data-ov="${ov.id}">⌫ Hapus</button>
+          </div>
+        </div>`;
+      }).join('');
+
+      // Wire up events
+      list.querySelectorAll('.overlay-toggle').forEach(el => el.addEventListener('click', () => toggleVisible(el.dataset.ov)));
+      list.querySelectorAll('.overlay-opacity').forEach(el => {
+        el.addEventListener('input', (e) => {
+          const val = parseFloat(e.target.value);
+          setOpacity(el.dataset.ov, val);
+          e.target.nextElementSibling.textContent = Math.round(val * 100) + '%';
+        });
+      });
+      list.querySelectorAll('.overlay-color-dot').forEach(el => {
+        el.addEventListener('click', () => setColor(el.dataset.ov, el.dataset.color));
+      });
+      list.querySelectorAll('[data-act="zoom"]').forEach(el => el.addEventListener('click', () => zoomToOverlay(el.dataset.ov)));
+      list.querySelectorAll('[data-act="remove"]').forEach(el => el.addEventListener('click', () => removeOverlay(el.dataset.ov)));
+    }
+
+    function updateFabBadge() {
+      const badge = document.getElementById('peta-fab-layers-badge');
+      if (overlays.length > 0) {
+        badge.style.display = 'block';
+        badge.textContent = overlays.length;
+      } else {
+        badge.style.display = 'none';
+      }
+    }
+
+    function updateOverlayChip() {
+      const chip = document.getElementById('overlay-chip');
+      const txt = document.getElementById('overlay-chip-txt');
+      if (overlays.length === 0) { chip.style.display = 'none'; return; }
+      const latest = overlays[overlays.length - 1];
+      chip.style.display = 'flex';
+      txt.innerHTML = `<strong>${escapeHtml(latest.name.substring(0, 22))}</strong> · ${Math.round(latest.opacity * 100)}%`;
+    }
+
+    /* ---------- Sheets ---------- */
+    function openSheet(kind) {
+      document.getElementById(`peta-sheet-${kind}-bg`).classList.add('open');
+      document.getElementById(`peta-sheet-${kind}`).classList.add('open');
+    }
+    function closeSheet(kind) {
+      document.getElementById(`peta-sheet-${kind}-bg`).classList.remove('open');
+      document.getElementById(`peta-sheet-${kind}`).classList.remove('open');
+    }
+
+    /* ---------- Filter ---------- */
+    function bindFilter() {
+      ['metode', 'status', 'period'].forEach(key => {
+        document.querySelectorAll(`#filter-${key} .filter-chip`).forEach(chip => {
+          chip.addEventListener('click', () => {
+            document.querySelectorAll(`#filter-${key} .filter-chip`).forEach(c => c.classList.remove('active'));
+            chip.classList.add('active');
+            filterState[key] = chip.dataset.val;
+            renderMarkers();
+          });
+        });
+      });
+    }
+
+    function resetFilter() {
+      filterState = { metode: 'all', status: 'all', period: 'all' };
+      document.querySelectorAll('.peta-sheet .filter-chip').forEach(c => {
+        c.classList.toggle('active', c.dataset.val === 'all');
+      });
+      renderMarkers();
+    }
+
+    /* ---------- GPS ---------- */
+    function locateMe() {
+      if (!navigator.geolocation) { toast('Geolocation tidak didukung', 'danger'); return; }
+      toast('Mencari lokasi...', 'info', 1500);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const { latitude, longitude } = pos.coords;
+          map.setView([latitude, longitude], 17);
+          L.circleMarker([latitude, longitude], { radius: 8, color: '#60a5fa', fillColor: '#60a5fa', fillOpacity: 0.6, weight: 3 })
+            .addTo(map).bindPopup('Lokasi saat ini').openPopup();
+        },
+        (err) => toast('GPS error: ' + err.message, 'danger'),
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
+      );
+    }
+
+    function fitAll() {
+      const history = loadHistory();
+      const points = [];
+      history.forEach(h => {
+        const p = getLatLngFromHeader(h);
+        if (p) points.push(p);
+      });
+      overlays.forEach(o => {
+        if (o.bounds) { points.push(o.bounds[0]); points.push(o.bounds[1]); }
+      });
+      if (points.length === 0) { map.setView(DEFAULT_CENTER, DEFAULT_ZOOM); return; }
+      if (points.length === 1) { map.setView(points[0], 17); return; }
+      map.fitBounds(L.latLngBounds(points), { padding: [40, 40] });
+    }
+
+    /* ---------- Onboarding ---------- */
+    function showOnboardingIfNeeded() {
+      if (onboardDismissed) return;
+      if (overlays.length > 0) return;
+      const dismissed = localStorage.getItem('peta-onboard-dismissed');
+      if (dismissed === '1') { onboardDismissed = true; return; }
+      document.getElementById('peta-onboard').style.display = 'block';
+    }
+    function hideOnboarding() {
+      onboardDismissed = true;
+      localStorage.setItem('peta-onboard-dismissed', '1');
+      document.getElementById('peta-onboard').style.display = 'none';
+    }
+
+    /* ---------- Wire up ---------- */
+    function bindEvents() {
+      document.getElementById('peta-fab-gps').addEventListener('click', locateMe);
+      document.getElementById('peta-fab-filter').addEventListener('click', () => openSheet('filter'));
+      document.getElementById('peta-fab-layers').addEventListener('click', () => openSheet('layers'));
+      document.getElementById('peta-fab-fit').addEventListener('click', fitAll);
+
+      document.querySelectorAll('#peta-layer-sw button').forEach(b => {
+        b.addEventListener('click', () => switchBase(b.dataset.base));
+      });
+
+      document.getElementById('peta-sheet-layers-bg').addEventListener('click', () => closeSheet('layers'));
+      document.getElementById('peta-sheet-filter-bg').addEventListener('click', () => closeSheet('filter'));
+      document.getElementById('peta-filter-reset').addEventListener('click', resetFilter);
+      document.getElementById('peta-sheet-upload-btn').addEventListener('click', triggerUpload);
+
+      document.getElementById('peta-onboard-btn').addEventListener('click', triggerUpload);
+      document.getElementById('peta-onboard-close').addEventListener('click', hideOnboarding);
+
+      document.getElementById('peta-file-input').addEventListener('change', (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (f) handleFileUpload(f);
+        e.target.value = '';
+      });
+
+      document.getElementById('overlay-chip').addEventListener('click', () => openSheet('layers'));
+
+      bindFilter();
+
+      // Expose helper for popup button
+      window.__openHistoryDetail = (id) => {
+        state.pendingHistoryOpen = id;
+        navigateTo('history');
+      };
+    }
+
+    function triggerUpload() {
+      document.getElementById('peta-file-input').click();
+    }
+
+    function showControls() {
+      ['peta-stats', 'peta-layer-sw', 'peta-fab-gps', 'peta-fab-filter', 'peta-fab-layers', 'peta-fab-fit']
+        .forEach(id => { const el = document.getElementById(id); if (el) el.style.display = ''; });
+    }
+
+    /* ---------- Open entry point ---------- */
+    async function open() {
+      if (isLoaded) {
+        // Just refresh markers in case new history added
+        setTimeout(() => { if (map) { map.invalidateSize(); renderMarkers(); } }, 50);
+        return;
+      }
+      if (isLoading) return;
+      isLoading = true;
+      try {
+        await ensureLeaflet();
+        initMap();
+        bindEvents();
+        showControls();
+
+        // Load stored overlays
+        const stored = await dbLoadAll().catch(() => []);
+        stored.forEach(o => {
+          // Rehydrate: data.layers from Array to Set (not needed since parser uses Set initially; overlays stored as Array OK)
+          overlays.push(o);
+          drawOverlay(o);
+        });
+        updateFabBadge();
+        updateOverlayChip();
+        renderMarkers();
+        showOnboardingIfNeeded();
+
+        // Hide loader
+        document.getElementById('peta-loader').style.display = 'none';
+        isLoaded = true;
+
+        // Invalidate size (Leaflet needs it when container became visible)
+        setTimeout(() => map && map.invalidateSize(), 100);
+      } catch (err) {
+        console.error('Peta load error:', err);
+        document.getElementById('peta-loader').innerHTML = `<div style="color:var(--danger);text-align:center;padding:20px">Gagal memuat Leaflet.<br><br>Perlu koneksi internet untuk pertama kali.</div>`;
+        toast('Gagal memuat peta: ' + err.message, 'danger');
+      } finally {
+        isLoading = false;
+      }
+    }
+
+    return { open };
+  })();
 
   document.addEventListener('DOMContentLoaded', init);
 })();

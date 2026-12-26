@@ -18,6 +18,64 @@ PT Putra Perkasa Abadi · Jobsite PT Bukit Asam Tbk · Geotechnology & Developme
 7. **Status compliance** otomatis (Sesuai / Tidak Sesuai Acuan Geoteknik)
 8. **Perhitungan q Ultimate** (kPa) berdasarkan faktor konversi (default 6.9 × CBR%)
 
+## 🆕 Fitur Baru di v1.6.0 — Tab Peta + DXF Overlay
+
+### 1. Tab Peta ke-5 di Bottom Navigation
+Tab **"Peta"** baru di antara tab Hasil dan Riwayat, menampilkan **titik-titik uji CBR secara spasial** di atas peta satelit:
+
+- **Basemap dual**: Satellite (Esri World Imagery) atau Street (OpenStreetMap) — toggle di pojok kanan atas
+- **Markers berkode warna**: lingkaran = SE PU, kotak = ASTM; hijau = Sesuai, merah = Tidak Sesuai
+- **Nomor urut** di marker untuk cross-reference dengan Riwayat
+- **Tap marker** → popup detail (Metode, CBR Avg, Target, Tanggal, Status) + tombol "Buka Detail →"
+- **Backward compatible**: data lama (hanya UTM E/N) otomatis dikonversi ke lat/lng via inverse Transverse Mercator
+
+### 2. Upload Overlay DXF
+Upload file **CAD/AutoCAD DXF** (sampai 10 MB) sebagai overlay peta:
+
+- **Parser custom** (tanpa library eksternal) mendukung entitas: LWPOLYLINE, POLYLINE+VERTEX, LINE, TEXT, MTEXT
+- **Konversi otomatis** dari UTM Zone 48S → WGS84 (sesuai lokasi Sumatera Selatan)
+- **Auto-zoom** ke extent file saat upload
+- **Maksimum 5 overlay** per device (sesuai batas memori mobile)
+- **Simpan offline via IndexedDB** — overlay tetap ada setelah close aplikasi
+
+### 3. Layer Management Panel
+Bottom sheet "Overlay Peta" dengan kontrol per-layer:
+
+- **Toggle visibility** on/off per overlay
+- **Opacity slider** 10-100% real-time
+- **Color picker** 7 pilihan warna
+- **Stats breakdown**: jumlah Polyline, Line, Label, Layer
+- **Zoom ke Layer** button untuk refocus ke extent overlay
+- **Hapus** overlay dengan konfirmasi
+
+### 4. Label Editable
+- **Double-click label** kontur untuk edit text (misal ubah "RL+50" jadi "El. 50 m")
+- **Drag & drop** label ke posisi lain (persisted di IndexedDB)
+
+### 5. Filter Titik Uji di Peta
+Bottom sheet filter dengan 3 kriteria:
+- **Metode**: Semua / SE Menteri PU / ASTM D6951
+- **Status**: Semua / Sesuai / Tidak Sesuai
+- **Periode**: Semua / 7 hari / 30 hari / 90 hari
+
+### 6. Floating Controls
+- **GPS FAB** — zoom ke lokasi saat ini
+- **Filter FAB** — buka filter panel
+- **Layers FAB** — buka layer panel (badge jumlah overlay)
+- **Fit Bounds FAB** — tampilkan semua titik + overlay
+
+### 7. Lazy Load & Offline Support
+- Leaflet.js (~128 KB) hanya dimuat saat tab Peta pertama kali dibuka (tidak membebani initial load)
+- Tiles satelit yang pernah dilihat disimpan di cache → bisa dilihat ulang offline
+- Service Worker v1.6.0 dengan cache strategy baru untuk tile requests
+
+**Technical highlights:**
+- Custom Transverse Mercator inverse (~50 LOC) menggantikan proj4js (~75 KB)
+- Minimal DXF parser (~150 LOC) menggantikan dxf-parser (~85 KB)
+- Total overhead v1.6: +34 KB app.js + 22 KB HTML + 128 KB Leaflet (lazy) = ~184 KB
+
+---
+
 ## 🆕 Fitur Baru di v1.5.0
 
 ### 1. Dual Metode Uji — SE PU + ASTM D6951
