@@ -1,6 +1,6 @@
 {
-  "name": "CBR-Mobile · Geoteknik PPA",
-  "short_name": "CBR-Mobile",
+  "name": "CBR Mobile · Geoteknik PPA",
+  "short_name": "CBR Mobile",
   "description": "Aplikasi perhitungan California Bearing Ratio dari Uji Dynamic Cone Penetrometer untuk Geotechnical Engineer PT Putra Perkasa Abadi - PT Bukit Asam",
   "start_url": "./index.html",
   "scope": "./",

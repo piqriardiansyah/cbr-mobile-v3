@@ -1,21 +1,30 @@
 /* CBR-Mobile Service Worker - Offline Support */
-const CACHE_NAME = 'cbr-mobile-v1.6.0';
+const CACHE_NAME = 'cbr-mobile-v1.6.1';
 const ASSETS = [
   './',
   './index.html',
-  './app.js',
+  './app.js?v=1.6.1',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
   './apple-touch-icon.png',
   './logo-bukit-asam.png',
   './logo-ppa.png',
+  './logo-ppa-panjang.webp',
+  './fonts/open-sauce-sans-latin-400-normal.woff2',
+  './fonts/open-sauce-sans-latin-500-normal.woff2',
+  './fonts/open-sauce-sans-latin-600-normal.woff2',
+  './fonts/open-sauce-sans-latin-700-normal.woff2',
+  './fonts/open-sauce-sans-latin-800-normal.woff2',
+  './fonts/open-sauce-sans-extra-400-normal.woff2',
+  './fonts/open-sauce-sans-extra-500-normal.woff2',
+  './fonts/open-sauce-sans-extra-600-normal.woff2',
+  './fonts/open-sauce-sans-extra-700-normal.woff2',
+  './fonts/open-sauce-sans-extra-800-normal.woff2',
   // CDN libraries (cached after first load)
   'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
-  'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js',
-  // Google Fonts CSS
-  'https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=JetBrains+Mono:wght@400;500;600;700&display=swap'
+  'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js'
 ];
 
 // Leaflet is lazy-loaded when Tab Peta is first opened
@@ -29,10 +38,11 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
       // Cache local assets first; CDN may fail, that's OK
-      return cache.addAll(ASSETS.slice(0, 9)).then(() => {
+      // cache: 'reload' supaya isinya diambil dari server, bukan dari cache browser yang mungkin lama
+      return cache.addAll(ASSETS.slice(0, 20).map((url) => new Request(url, { cache: 'reload' }))).then(() => {
         // Try to cache CDN assets but don't fail install if they error
         return Promise.allSettled(
-          ASSETS.slice(9).map((url) => cache.add(url).catch(() => {}))
+          ASSETS.slice(20).map((url) => cache.add(url).catch(() => {}))
         );
       });
     }).then(() => self.skipWaiting())

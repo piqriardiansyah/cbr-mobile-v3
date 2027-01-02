@@ -7,7 +7,7 @@ PT Putra Perkasa Abadi · Jobsite PT Bukit Asam Tbk · Geotechnology & Developme
 
 ## Fitur Utama
 
-1. **Perhitungan CBR otomatis** dari data Uji DCP lapangan menggunakan korelasi Webster (1992):
+1. **Perhitungan CBR otomatis** dari data Uji DCP lapangan menggunakan korelasi SE Menteri PU 04/SE/M/2010:
    - Konus 60°: `log CBR = 2.8135 - 1.313 × log DCP`
    - Konus 30°: `log CBR = 1.352 - 1.125 × log(DCP/10)`
 2. **Riwayat perhitungan** tersimpan otomatis di perangkat
@@ -82,7 +82,7 @@ Bottom sheet filter dengan 3 kriteria:
 Aplikasi sekarang mendukung **2 standar metode CBR** yang dapat dipilih via dropdown "Acuan Metode Uji" di halaman Uji Baru:
 
 #### Metode A: SE Menteri PU 04/SE/M/2010 (Timbunan Tambang) — Default
-- Formula Webster (1992): `log CBR = 2.8135 - 1.313 × log DCP` (Konus 60°)
+- Formula konus 60: `log CBR = 2.8135 - 1.313 × log DCP` (Konus 60°)
 - Formula Konus 30°: `log CBR = 1.352 - 1.125 × log(DCP/10)`
 - Target penggunaan: timbunan tambang, disposal, hauling road (non-pavement)
 - DCP dihitung sebagai: `Kumulatif Penetrasi / Kumulatif Tumbukan` (average cumulative)
@@ -201,7 +201,7 @@ Status compliance dihitung dengan kriteria:
 
 Aplikasi telah diverifikasi terhadap data Laporan Geoteknik **PPA-BA-F-ENG-40B** April 2026:
 
-| Titik | DCP Avg (mm/pen) | CBR Avg (%) | q Ult (kPa) | Status |
+| Titik | DCP Avg (mm/tumb) | CBR Avg (%) | q Ult (kPa) | Status |
 |-------|------------------|-------------|-------------|--------|
 | RL+32 #1 | 12.98 | 22.64 | 156.24 | Sesuai |
 | RL+44 #1 | 11.32 | 26.91 | 185.71 | Sesuai |
@@ -236,7 +236,20 @@ Geotechnology & Development Engineer · Department Engineering · Tanjung Enim, 
 
 ## Changelog
 
-### v1.5.0 (Build 2026.12) - Current
+### v1.6.1 (Build 2027.01) - Current
+- **Perubahan kriteria**: Sesuai hanya bila rata-rata CBR dan CBR minimum sama-sama memenuhi acuan. Riwayat lama ikut dinilai ulang
+- **Baru**: Dashboard hasil per rentang tanggal, profil pengguna, cadangan dan pemulihan riwayat
+- **Baru**: Bar navigasi di tab Peta, font Open Sauce Sans
+- Fix: baris kosong tidak lagi ikut dihitung; penetrasi yang turun, negatif, atau belum diisi ditolak
+- Fix: rumus konus 30 derajat di PDF, acuan per titik di Compliance Report, format koordinat, status titik di peta
+- Fix: simpan berulang tidak membuat data kembar, hapus memakai konfirmasi, ukuran PDF jauh lebih kecil
+- Baru: peringatan bila penetrasi melonjak, tombol kembali Android, ikon aplikasi baru
+- Fix: overlay DXF bisa dikelola setelah aplikasi dibuka ulang, DXF di luar UTM Zone 48S ditolak, posisi label tersimpan
+- Fix: peta mengarah ke titik uji, "Buka Detail" membuka titik yang dipilih, peta bisa dicoba lagi bila gagal dimuat
+- Fix: kop di halaman lanjutan PDF, teks panjang tidak lagi saling menimpa, nilai acuan di Pengaturan diperiksa
+- Service worker cache bumped ke `cbr-mobile-v1.6.1`
+
+### v1.5.0 (Build 2026.12)
 - **Baru**: Acuan ASTM D6951 (Road/Shallow Pavement) sebagai metode alternatif
 - **Baru**: Dropdown "Acuan Metode Uji" di halaman Uji Baru
 - **Baru**: Pilihan Hammer Mass (8kg atau 4.6kg) dengan Hammer Factor otomatis
@@ -265,4 +278,4 @@ Geotechnology & Development Engineer · Department Engineering · Tanjung Enim, 
 - Rilis awal dengan perhitungan CBR dasar
 
 ---
-**v1.5.0** · Build 2026.12
+**v1.6.1** · Build 2027.01

@@ -7,13 +7,14 @@
   'use strict';
 
   /* ================== CONSTANTS ================== */
-  const APP_VERSION = 'v1.6.0';
+  const APP_VERSION = 'v1.6.1';
   const STORAGE_KEYS = {
     HISTORY: 'cbr_mobile_history_v1',
     SETTINGS: 'cbr_mobile_settings_v1',
     DRAFT: 'cbr_mobile_draft_v1',
     THEME: 'cbr_mobile_theme_v1',
-    FILTER: 'cbr_mobile_filter_v1'
+    FILTER: 'cbr_mobile_filter_v1',
+    PROFILE: 'cbr_mobile_profile_v1'
   };
 
   // v1.5: Metode uji — 'sepu' (SE Menteri PU, default) atau 'astm' (ASTM D6951 Road)
@@ -33,6 +34,8 @@
     docCode: 'PPA-BA-F-ENG-40B'
   };
 
+  const DEFAULT_PETUGAS = 'Geoteknik PPA';
+
   // UTM Zone 48S (Tanjung Enim, Banko Barat): central meridian 105°E, southern hemisphere
   const UTM_ZONE = 48;
   const UTM_HEMISPHERE = 'S';
@@ -44,6 +47,7 @@
     rows: [], // [{ tumbukan, penetrasi, isInitial }] - penetrasi adalah incremental
     header: defaultHeader(),
     lastResult: null,
+    resultView: null,
     lastChart: null,
     logos: { ba: null, ppa: null }, // base64 cache for PDF
     theme: loadTheme(),             // v1.4: 'dark' | 'light'
@@ -88,8 +92,8 @@
       konus: '60',
       metode: METODE_SEPU,  // v1.5: 'sepu' | 'astm'
       hammer: '8',          // v1.5: '8' | '4.6' kg (hanya relevan untuk ASTM)
-      dikerjakan: 'Geoteknik PPA',
-      dihitung: 'Geoteknik PPA',
+      dikerjakan: loadProfile().nama || DEFAULT_PETUGAS,
+      dihitung: DEFAULT_PETUGAS,
       keterangan: ''
     };
   }
@@ -125,8 +129,17 @@
       return raw ? JSON.parse(raw) : [];
     } catch (e) { return []; }
   }
+  // true bila benar-benar tersimpan
   function saveHistory(arr) {
-    localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(arr));
+    try {
+      localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(arr));
+    } catch (e) {
+      toast('GAGAL disimpan: penyimpanan perangkat penuh. Unduh cadangan di Pengaturan, lalu hapus data lama.', 'danger', 8000);
+      return false;
+    }
+    // Minta browser tidak membersihkan data ini secara otomatis
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    return true;
   }
   function saveDraft() {
     try {
@@ -210,10 +223,116 @@
     const konus = header.konus || '60';
 
     // Branch calculation by metode
-    if (metode === METODE_ASTM) {
-      return computeAll_ASTM(rows, header);
+    const result = (metode === METODE_ASTM) ? computeAll_ASTM(rows, header) : computeAll_SEPU(rows, konus);
+    result.issues = rowIssues(rows);
+    return result;
+  }
+
+  /* ================== KOORDINAT ================== */
+  // Rentang UTM Zone 48S yang masuk akal (meter)
+  const COORD_RANGE = { easting: [100000, 900000], northing: [1000000, 10000000] };
+
+  function inCoordRange(v, axis) {
+    const [min, max] = COORD_RANGE[axis];
+    return v >= min && v <= max;
+  }
+
+  // Baca koordinat dalam format 369925.032, 369925,032, 369.925,032, atau 9.582.350.
+  // Hasilnya angka, atau null bila tidak terbaca atau di luar Zone 48S.
+  function parseCoord(text, axis) {
+    const s = String(text == null ? '' : text).replace(/\s/g, '');
+    if (!/^\d[\d.,]*$/.test(s)) return null;
+    const inRange = v => inCoordRange(v, axis);
+    const last = Math.max(s.lastIndexOf('.'), s.lastIndexOf(','));
+    if (last >= 0) {
+      const decimal = Number(s.slice(0, last).replace(/[.,]/g, '') + '.' + s.slice(last + 1));
+      if (inRange(decimal)) return decimal;
     }
-    return computeAll_SEPU(rows, konus);
+    const whole = Number(s.replace(/[.,]/g, ''));
+    return (last < 0 || /^\d{1,3}([.,]\d{3})+$/.test(s)) && inRange(whole) ? whole : null;
+  }
+
+  // Kosong = boleh. Terisi = keduanya harus terbaca.
+  function coordIssue(header) {
+    const filled = ['easting', 'northing'].filter(k => String(header[k] || '').trim());
+    if (!filled.length) return null;
+    const bad = filled.find(k => parseCoord(header[k], k) === null);
+    if (bad) {
+      const name = bad === 'easting' ? 'Easting' : 'Northing';
+      return { f: bad, msg: `${name} tidak valid untuk UTM Zone 48S. Contoh: ${bad === 'easting' ? '369925.032' : '9582350.754'}` };
+    }
+    if (filled.length === 1) {
+      const missing = filled[0] === 'easting' ? 'northing' : 'easting';
+      return { f: missing, msg: `Lengkapi ${missing === 'easting' ? 'Easting' : 'Northing'}, atau kosongkan keduanya` };
+    }
+    return null;
+  }
+
+  function renderCoordIssue() {
+    const issue = coordIssue(state.header);
+    ['easting', 'northing'].forEach(k => {
+      document.getElementById('f-' + k).classList.toggle('error', !!issue && issue.f === k);
+    });
+    const box = document.getElementById('coord-issue');
+    box.textContent = issue ? issue.msg : '';
+    box.classList.toggle('hidden', !issue);
+  }
+
+  // Seragamkan penulisan koordinat setelah selesai diketik
+  function normalizeCoord(axis) {
+    const v = parseCoord(state.header[axis], axis);
+    if (v !== null) {
+      state.header[axis] = String(v);
+      document.getElementById('f-' + axis).value = state.header[axis];
+      saveDraft();
+    }
+    renderCoordIssue();
+  }
+
+  // Penetrasi 0 berarti baris belum diisi
+  function isBlankRow(r) {
+    return !Number(r.penetrasi);
+  }
+
+  // Buang baris kosong di akhir tabel
+  function trimRows(rows) {
+    let end = rows.length;
+    while (end > 1 && isBlankRow(rows[end - 1])) end--;
+    return rows.slice(0, end);
+  }
+
+  // Lonjakan yang mungkin salah ketik (misalnya 9050 untuk 905). Hanya peringatan, tidak menghalangi.
+  function rowWarnings(rows) {
+    const filled = trimRows(rows);
+    const perBlow = filled.slice(1).map((r, k) =>
+      (Number(r.penetrasi) - (k ? Number(filled[k].penetrasi) : 0)) / Number(r.tumbukan));
+    if (perBlow.length < 4) return [];
+    const median = [...perBlow].sort((a, b) => a - b)[Math.floor(perBlow.length / 2)];
+    return perBlow
+      .map((v, k) => (median > 0 && v > 5 * median ? `Baris ${k + 1}: penetrasi melonjak jauh dari baris lain, periksa lagi` : null))
+      .filter(Boolean);
+  }
+
+  // Kesalahan isian yang membuat hasil tidak bisa dipercaya: [{ i, f, msg }]
+  function rowIssues(rows) {
+    const issues = [];
+    const filled = trimRows(rows);
+    if (rows.length && Number(rows[0].penetrasi) < 0) {
+      issues.push({ i: 0, f: 'penetrasi', msg: 'Baris 0: pembacaan awal tidak boleh negatif' });
+    }
+    let prev = 0;
+    for (let i = 1; i < filled.length; i++) {
+      const pen = Number(filled[i].penetrasi) || 0;
+      if (isBlankRow(filled[i])) {
+        issues.push({ i, f: 'penetrasi', msg: `Baris ${i}: penetrasi belum diisi` });
+        continue;
+      }
+      if (pen < 0) issues.push({ i, f: 'penetrasi', msg: `Baris ${i}: penetrasi tidak boleh negatif` });
+      else if (pen < prev) issues.push({ i, f: 'penetrasi', msg: `Baris ${i}: penetrasi ${pen} lebih kecil dari baris sebelumnya (${prev})` });
+      if (!(Number(filled[i].tumbukan) > 0)) issues.push({ i, f: 'tumbukan', msg: `Baris ${i}: tumbukan harus lebih dari 0` });
+      prev = Math.max(prev, pen);
+    }
+    return issues;
   }
 
   // v1.5: Original SE PU calculation (renamed from computeAll)
@@ -246,7 +365,8 @@
         kumTumb += tumbukan;
         out.kumTumbukan = kumTumb;
         out.kumPenetrasi = initialPen + penetrasi;
-        out.dcp = calcDCP(out.kumPenetrasi, out.kumTumbukan);
+        // Baris yang belum diisi tidak ikut dihitung
+        if (!isBlankRow(r)) out.dcp = calcDCP(out.kumPenetrasi, out.kumTumbukan);
         if (out.dcp != null && out.dcp > 0) {
           out.logDCP = Math.log10(out.dcp);
           out.cbr = calcCBR(out.dcp, konus);
@@ -471,6 +591,7 @@
           if (fE) { fE.value = eStr; state.header.easting = eStr; }
           if (fN) { fN.value = nStr; state.header.northing = nStr; }
           saveDraft();
+          renderCoordIssue();
 
           // Show accuracy
           const accM = Math.round(accuracy);
@@ -507,18 +628,15 @@
 
   function evalCompliance(result, settings) {
     if (!result.avgCBR) return { sesuai: false, reason: 'Data belum cukup' };
-    // Sesuai formula Excel: IF(H44<H45, "Perlu Pemadatan", "Sesuai")
-    // Hanya 1 kriteria: rata-rata CBR vs acuan rata-rata
+    // Dua kriteria: rata-rata CBR dan CBR tiap baris harus memenuhi acuan
     const passAvg = result.avgCBR >= settings.acuanAvg;
     const passMin = result.minCBR != null && result.minCBR >= settings.acuanMin;
-    return {
-      sesuai: passAvg,
-      passAvg,
-      passMin,
-      reason: passAvg
-        ? 'Sesuai dengan Acuan Rekomendasi Geoteknik'
-        : 'Perlu Dilakukan Rekomendasi Pemadatan Material Lebih Lanjut Sesuai Dengan Rekomendasi Geoteknik'
-    };
+    const valid = !result.issues.length;
+    const fails = [];
+    if (!valid) fails.push(`data perlu diperiksa: ${result.issues[0].msg}`);
+    if (!passAvg) fails.push(`rata-rata ${result.avgCBR.toFixed(2)}% di bawah ${settings.acuanAvg.toFixed(2)}%`);
+    if (!passMin) fails.push(`CBR minimum ${result.minCBR.toFixed(2)}% di bawah ${settings.acuanMin.toFixed(2)}%`);
+    return { sesuai: valid && passAvg && passMin, passAvg, passMin, reason: fails.join('; ') };
   }
 
   /* ================== TOAST ================== */
@@ -531,7 +649,8 @@
   function toast(msg, type = 'info', duration = 2500) {
     const el = document.createElement('div');
     el.className = `toast ${type}`;
-    el.innerHTML = `<div class="toast-icon">${toastIcons[type] || toastIcons.info}</div><div class="toast-msg">${msg}</div>`;
+    el.innerHTML = `<div class="toast-icon">${toastIcons[type] || toastIcons.info}</div><div class="toast-msg"></div>`;
+    el.querySelector('.toast-msg').textContent = msg;
     document.getElementById('toasts').appendChild(el);
     setTimeout(() => {
       el.style.transition = 'opacity 0.3s, transform 0.3s';
@@ -544,6 +663,9 @@
   /* ================== MODAL ================== */
   function showModal(title, desc, onConfirm, opts = {}) {
     const modal = document.getElementById('modal');
+    // Tombol ketiga (opts.alt) milik dialog sebelumnya tidak boleh terbawa ke dialog lain
+    const staleAlt = document.getElementById('modal-alt');
+    if (staleAlt) staleAlt.remove();
     document.getElementById('modal-title').textContent = title;
     document.getElementById('modal-desc').textContent = desc;
     const confirmBtn = document.getElementById('modal-confirm');
@@ -559,11 +681,46 @@
     };
     confirmBtn.onclick = () => { cleanup(); if (onConfirm) onConfirm(); };
     cancelBtn.onclick = cleanup;
+    if (opts.alt) {
+      const altBtn = document.createElement('button');
+      altBtn.id = 'modal-alt';
+      altBtn.className = 'btn ' + (opts.alt.danger ? 'btn-danger' : 'btn-secondary');
+      altBtn.textContent = opts.alt.text;
+      altBtn.onclick = () => { cleanup(); opts.alt.onClick(); };
+      confirmBtn.before(altBtn);
+    }
   }
 
   /* ================== NAVIGATION ================== */
-  function navigateTo(page) {
+  // Jejak untuk tombol kembali Android/browser: halaman, tampilan hasil, dan asalnya
+  function navSnapshot() {
+    const view = state.resultView;
+    const id = view && view.id;
+    return { page: state.page, view: id || view, from: id ? state.resultFrom : null };
+  }
+
+  // Dipanggil saat tombol kembali ditekan
+  function onBack(e) {
+    const openModal = document.querySelector('.modal-bg.show');
+    if (openModal || Peta.closeSheets()) {
+      // Tutup dialog atau panel dulu, tetap di halaman yang sama
+      if (openModal) openModal.classList.remove('show');
+      history.pushState(navSnapshot(), '');
+      return;
+    }
+    const s = e.state || { page: 'new', view: null, from: null };
+    let view = s.view;
+    if (view && view !== 'dashboard') view = loadHistory().find(h => h.id === view) || 'dashboard';
+    navigateTo(s.page, view, s);
+  }
+
+  function navigateTo(page, resultView = null, restored = null) {
+    const before = JSON.stringify(navSnapshot());
+    if (restored) state.resultFrom = restored.from;
+    else if (page === 'result') state.resultFrom = state.page;
     state.page = page;
+    state.resultView = resultView;
+    if (!restored && JSON.stringify(navSnapshot()) !== before) history.pushState(navSnapshot(), '');
     document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
     document.getElementById('page-' + page).classList.add('active');
     document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
@@ -590,9 +747,9 @@
         <div class="dcp-rownum">${i}</div>
         <input class="dcp-input" type="number" inputmode="decimal" data-i="${i}" data-f="tumbukan" value="${row.tumbukan || ''}" ${c.isInitial ? 'readonly' : ''}>
         <input class="dcp-input" type="number" inputmode="decimal" data-i="${i}" data-f="penetrasi" value="${row.penetrasi || ''}" placeholder="${c.isInitial ? 'awal' : ''}">
-        <div class="dcp-calc">${c.kumPenetrasi || (i === 0 && !row.penetrasi ? '—' : c.kumPenetrasi)}</div>
-        <div class="dcp-calc">${c.dcp ? c.dcp.toFixed(2) : '—'}</div>
-        <div class="dcp-calc cbr ${cbrClass(c.cbr)}">${c.cbr ? c.cbr.toFixed(2) : '—'}</div>
+        <div class="dcp-calc"></div>
+        <div class="dcp-calc"></div>
+        <div class="dcp-calc cbr"></div>
         <button class="dcp-row-del" data-del="${i}" title="Hapus baris">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="18" y1="6" x2="6" y2="18"/>
@@ -615,7 +772,6 @@
           saveDraft();
         }
       });
-      inp.addEventListener('blur', () => renderRows());
     });
 
     // Bind delete
@@ -641,17 +797,41 @@
     return '';
   }
 
+  // Isi kolom hasil tanpa membangun ulang tabel, supaya kolom isian tidak kehilangan fokus
+  function updateRowCells(result) {
+    document.querySelectorAll('#dcp-rows .dcp-row').forEach((div, i) => {
+      const c = result.computed[i];
+      const [kum, dcp, cbr] = div.querySelectorAll('.dcp-calc');
+      kum.textContent = isBlankRow(state.rows[i]) ? '—' : c.kumPenetrasi;
+      dcp.textContent = c.dcp ? c.dcp.toFixed(2) : '—';
+      cbr.textContent = c.cbr ? c.cbr.toFixed(2) : '—';
+      cbr.className = 'dcp-calc cbr ' + cbrClass(c.cbr);
+      div.querySelectorAll('.dcp-input').forEach(inp => {
+        inp.classList.toggle('error', result.issues.some(x => x.i === i && x.f === inp.dataset.f));
+      });
+    });
+    const box = document.getElementById('dcp-issue');
+    const notes = result.issues.length ? result.issues.map(x => x.msg) : rowWarnings(state.rows);
+    box.textContent = notes.join('. ');
+    box.classList.toggle('hidden', !notes.length);
+    box.classList.toggle('warn', !result.issues.length);
+  }
+
   function updateSummary() {
     const result = computeAll(state.rows, state.header);
+    updateRowCells(result);
     const compliance = evalCompliance(result, state.settings);
     const elDCP = document.getElementById('sum-dcp');
     const elCBR = document.getElementById('sum-cbr');
     const elStatus = document.getElementById('sum-status');
 
-    elDCP.innerHTML = (result.avgDCP ? result.avgDCP.toFixed(2) : '—') + '<span class="dcp-summary-unit"> mm/pen</span>';
+    elDCP.innerHTML = (result.avgDCP ? result.avgDCP.toFixed(2) : '—') + '<span class="dcp-summary-unit"> mm/tumb</span>';
     elCBR.innerHTML = (result.avgCBR ? result.avgCBR.toFixed(2) : '—') + '<span class="dcp-summary-unit"> %</span>';
 
-    if (result.avgCBR == null) {
+    if (result.issues.length) {
+      elStatus.textContent = 'PERIKSA DATA';
+      elStatus.className = 'dcp-summary-val danger';
+    } else if (result.avgCBR == null) {
       elStatus.textContent = '—';
       elStatus.className = 'dcp-summary-val';
     } else if (compliance.sesuai) {
@@ -709,6 +889,9 @@
         }
         saveDraft();
       });
+      if (map[id] === 'easting' || map[id] === 'northing') {
+        el.addEventListener('change', () => normalizeCoord(map[id]));
+      }
       // Select elements use 'change' event
       if (el.tagName === 'SELECT') {
         el.addEventListener('change', () => {
@@ -741,6 +924,25 @@
       if (el) el.value = state.header[map[id]] || '';
     });
     applyMetodeUI();  // v1.5: Reflect metode state in UI after populating
+    renderCoordIssue();
+  }
+
+  // Tampilkan hasil pengujian di formulir, hanya bila isiannya benar
+  function viewCurrentResult() {
+    const { issues } = computeAll(state.rows, state.header);
+    const issue = issues[0] || coordIssue(state.header);
+    if (issue) {
+      if (state.page !== 'new') navigateTo('new');
+      const el = issues.length
+        ? document.querySelector(`.dcp-input[data-i="${issue.i}"][data-f="${issue.f}"]`)
+        : document.getElementById('f-' + issue.f);
+      el.scrollIntoView({ block: 'center' });
+      el.focus();
+      renderCoordIssue();
+      toast(issue.msg, 'danger', 4000);
+      return;
+    }
+    navigateTo('result');
   }
 
   // v1.5: Apply UI state based on current metode selection
@@ -763,7 +965,6 @@
     const thDCP = document.getElementById('th-col-dcp');
     const hintText = document.getElementById('dcp-hint-text');
     const heroDesc = document.getElementById('hero-desc');
-    const sampleLabel = document.getElementById('btn-load-sample-label');
 
     if (metode === METODE_ASTM) {
       // ASTM: force konus to 60°, disable dropdown, show hammer row
@@ -781,12 +982,11 @@
       if (thDCP) thDCP.textContent = 'DCP Idx';
       // Update hint text
       if (hintText) {
-        hintText.innerHTML = '<strong style="color: var(--accent-2);">Baris #0</strong> = pembacaan awal mistar. <strong>Blows</strong> = jumlah tumbukan per interval (bisa variable: 1, 5, 10, dst). <strong>Pen.</strong> = pembacaan mistar TOTAL dari start. <strong>DCP Index</strong> dihitung per interval: (ΔCum.Pen / Blows) × Hammer Factor. <strong>CBR</strong> pakai formula ASTM US Army: 292 / DCP^1.12 (max 100%).';
+        hintText.innerHTML = '<strong style="color: var(--accent-text);">Baris #0</strong> = pembacaan awal mistar. <strong>Blows</strong> = jumlah tumbukan per interval (boleh berbeda: 1, 5, 10, dst). <strong>Pen.</strong> = pembacaan mistar TOTAL dari awal tumbukan. <strong>DCP Index</strong> dihitung per interval: (ΔCum.Pen / Blows) × Hammer Factor. <strong>CBR</strong> pakai formula ASTM US Army: 292 / DCP^1.12 (max 100%).';
       }
       if (heroDesc) {
         heroDesc.textContent = 'Input data lapangan untuk menghitung CBR jalan (Shallow Pavement) berdasarkan ASTM D6951. Konus 60°, hammer 8kg atau 4.6kg.';
       }
-      if (sampleLabel) sampleLabel.textContent = 'Muat Data Contoh ASTM (Jalan Hauling A)';
     } else {
       // SE PU: enable konus dropdown, hide hammer
       if (konusSelect) konusSelect.disabled = false;
@@ -798,20 +998,35 @@
       if (thDCP) thDCP.textContent = 'DCP';
       // Restore default hint
       if (hintText) {
-        hintText.innerHTML = '<strong style="color: var(--accent-2);">Baris #0</strong> = pembacaan awal mistar (sebelum tumbukan). <strong>Pen.</strong> = pembacaan mistar <strong>TOTAL</strong> dari titik start tumbukan (mm), <strong>bukan</strong> selisih per interval. <strong>Kum.Pen</strong> dihitung otomatis = Initial + Pen.';
+        hintText.innerHTML = '<strong style="color: var(--accent-text);">Baris #0</strong> = pembacaan awal mistar (sebelum tumbukan). <strong>Pen.</strong> = pembacaan mistar <strong>TOTAL</strong> dari awal tumbukan (mm), <strong>bukan</strong> selisih per interval. <strong>Kum.Pen</strong> dihitung otomatis = pembacaan awal + Pen.';
       }
       if (heroDesc) {
         heroDesc.textContent = 'Input data lapangan untuk menghitung daya dukung tanah berdasarkan korelasi DCP dan CBR (Konus 60° atau 30°).';
       }
-      if (sampleLabel) sampleLabel.textContent = 'Muat Data Contoh SE PU (RL+32 #1)';
     }
   }
 
   /* ================== RESULT VIEW ================== */
+  // state.resultView: null = pengujian di formulir, 'dashboard', atau satu entri riwayat
   function renderResult() {
+    const view = state.resultView;
+    if (view === 'dashboard') {
+      renderDashboard();
+      return;
+    }
+    const header = view ? view.header : state.header;
+    const rows = trimRows(view ? migrateRows(view.rows) : state.rows);
+    const settings = (view && view.settings) ? { ...DEFAULT_SETTINGS, ...view.settings } : state.settings;
+    const backTo = view && { history: 'Riwayat', peta: 'Peta' }[state.resultFrom];
+    const backBtn = `<button class="btn btn-ghost dash-back" id="btn-dash-back">‹ ${backTo || 'Dashboard'}</button>`;
+    const bindBack = () => {
+      document.getElementById('btn-dash-back').onclick = () => (backTo ? navigateTo(state.resultFrom) : navigateTo('result', 'dashboard'));
+    };
+
     const wrap = document.getElementById('result-content');
-    if (state.rows.length < 2 || !state.rows[1].penetrasi) {
+    if (rows.length < 2 || !rows[1].penetrasi) {
       wrap.innerHTML = `
+        ${backBtn}
         <div class="empty-state">
           <div class="empty-state-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -824,21 +1039,23 @@
           <div class="empty-state-desc">Silakan input data pengujian DCP terlebih dahulu pada tab "Uji Baru" untuk melihat hasil perhitungan CBR.</div>
         </div>
       `;
+      bindBack();
       return;
     }
 
-    const result = computeAll(state.rows, state.header);
-    const compliance = evalCompliance(result, state.settings);
-    state.lastResult = { result, compliance, header: { ...state.header }, rows: [...state.rows] };
+    const result = computeAll(rows, header);
+    const compliance = evalCompliance(result, settings);
+    state.lastResult = { result, compliance, header: { ...header }, rows: [...rows], settings };
 
     const statusType = compliance.sesuai ? 'success' : 'danger';
-    const qUlt = result.avgCBR ? result.avgCBR * state.settings.qFactor : null;
+    const qUlt = result.avgCBR ? result.avgCBR * settings.qFactor : null;
 
     wrap.innerHTML = `
+      ${backBtn}
       <div class="hero">
-        <div class="hero-eyebrow">Test Result · ${state.header.konus}° · ${(state.header.metode || 'sepu') === 'astm' ? 'ASTM D6951' : 'SE PU'}</div>
-        <div class="hero-title">${escapeHtml(state.header.lokasi || 'Hasil Pengujian DCP')}</div>
-        <div class="hero-desc">${escapeHtml(state.header.keterangan || ((state.header.metode || 'sepu') === 'astm' ? 'Hasil perhitungan CBR berdasarkan korelasi ASTM D6951 (US Army Corps of Engineers).' : 'Hasil perhitungan CBR berdasarkan korelasi DCP-CBR Webster (1992).'))}</div>
+        <div class="hero-eyebrow">Hasil Uji · ${header.konus}° · ${(header.metode || 'sepu') === 'astm' ? 'ASTM D6951' : 'SE PU'}</div>
+        <div class="hero-title">${escapeHtml(header.lokasi || 'Hasil Pengujian DCP')}</div>
+        <div class="hero-desc">${escapeHtml(header.keterangan || ((header.metode || 'sepu') === 'astm' ? 'Hasil perhitungan CBR berdasarkan korelasi ASTM D6951 (US Army Corps of Engineers).' : 'Hasil perhitungan CBR berdasarkan SE Menteri PU 04/SE/M/2010.'))}</div>
       </div>
 
       <div class="status-card ${statusType}">
@@ -852,6 +1069,7 @@
           <div>
             <div class="status-text-eye">Kesimpulan</div>
             <div class="status-text-main">${compliance.sesuai ? 'Sesuai Acuan Geoteknik' : 'Tidak Sesuai Acuan'}</div>
+            ${compliance.sesuai ? '' : `<div class="status-reason">${escapeHtml(compliance.reason)}</div>`}
           </div>
         </div>
         <div class="metric-grid">
@@ -861,7 +1079,7 @@
           </div>
           <div class="metric">
             <div class="metric-label">Rata-Rata DCP</div>
-            <div class="metric-val">${result.avgDCP.toFixed(2)}<span class="metric-unit"> mm/pen</span></div>
+            <div class="metric-val">${result.avgDCP.toFixed(2)}<span class="metric-unit"> mm/tumb</span></div>
           </div>
           <div class="metric">
             <div class="metric-label">CBR Min Layer</div>
@@ -881,14 +1099,14 @@
         </div>
         <div class="card">
           <div class="info-list">
-            <div class="info-row"><div class="info-key">Metode Uji</div><div class="info-val">${METODE_LABELS[state.header.metode || METODE_SEPU]}</div></div>
-            <div class="info-row"><div class="info-key">Lokasi</div><div class="info-val">${escapeHtml(state.header.lokasi || '—')}</div></div>
-            <div class="info-row"><div class="info-key">Easting</div><div class="info-val">${escapeHtml(state.header.easting || '—')}</div></div>
-            <div class="info-row"><div class="info-key">Northing</div><div class="info-val">${escapeHtml(state.header.northing || '—')}</div></div>
-            <div class="info-row"><div class="info-key">Tanggal</div><div class="info-val">${formatDateID(state.header.tanggal)}</div></div>
-            <div class="info-row"><div class="info-key">Konus</div><div class="info-val">${state.header.konus}-derajat${(state.header.metode === 'astm') ? ' · Hammer ' + (state.header.hammer || '8') + 'kg (HF=' + getHammerFactor(state.header.hammer || '8') + ')' : ''}</div></div>
-            <div class="info-row"><div class="info-key">Dikerjakan</div><div class="info-val">${escapeHtml(state.header.dikerjakan || '—')}</div></div>
-            <div class="info-row"><div class="info-key">Acuan CBR</div><div class="info-val">${state.settings.acuanAvg.toFixed(2)}% (min ${state.settings.acuanMin.toFixed(2)}%)</div></div>
+            <div class="info-row"><div class="info-key">Metode Uji</div><div class="info-val">${METODE_LABELS[header.metode || METODE_SEPU]}</div></div>
+            <div class="info-row"><div class="info-key">Lokasi</div><div class="info-val">${escapeHtml(header.lokasi || '—')}</div></div>
+            <div class="info-row"><div class="info-key">Easting</div><div class="info-val">${escapeHtml(header.easting || '—')}</div></div>
+            <div class="info-row"><div class="info-key">Northing</div><div class="info-val">${escapeHtml(header.northing || '—')}</div></div>
+            <div class="info-row"><div class="info-key">Tanggal</div><div class="info-val">${formatDateID(header.tanggal)}</div></div>
+            <div class="info-row"><div class="info-key">Konus</div><div class="info-val">${header.konus}-derajat${(header.metode === 'astm') ? ' · Hammer ' + (header.hammer || '8') + 'kg (HF=' + getHammerFactor(header.hammer || '8') + ')' : ''}</div></div>
+            <div class="info-row"><div class="info-key">Dikerjakan</div><div class="info-val">${escapeHtml(header.dikerjakan || '—')}</div></div>
+            <div class="info-row"><div class="info-key">Acuan CBR</div><div class="info-val">${settings.acuanAvg.toFixed(2)}% (min ${settings.acuanMin.toFixed(2)}%)</div></div>
           </div>
         </div>
       </div>
@@ -929,7 +1147,7 @@
                     <td>${c.kumPenetrasi}</td>
                     <td>${c.dcp != null ? c.dcp.toFixed(2) : '—'}</td>
                     <td>${c.logDCP != null ? c.logDCP.toFixed(2) : '—'}</td>
-                    <td class="${c.cbr != null ? (c.cbr >= state.settings.acuanMin ? 'col-cbr-ok' : 'col-cbr-bad') : ''}">${c.cbr != null ? c.cbr.toFixed(2) : '—'}</td>
+                    <td class="${c.cbr != null ? (c.cbr >= settings.acuanMin ? 'col-cbr-ok' : 'col-cbr-bad') : ''}">${c.cbr != null ? c.cbr.toFixed(2) : '—'}</td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -969,8 +1187,17 @@
     setTimeout(() => renderResultChart(result.computed), 50);
 
     // Bind buttons
-    document.getElementById('btn-save-history').onclick = () => saveCurrentToHistory();
+    bindBack();
     document.getElementById('btn-export-pdf').onclick = () => exportPDF(state.lastResult);
+    if (view) {
+      // Data dari riwayat: sudah tersimpan, dan baru masuk ke formulir bila diminta
+      document.getElementById('btn-save-history').remove();
+      const editBtn = document.getElementById('btn-back-edit');
+      editBtn.textContent = 'Edit Data Ini';
+      editBtn.onclick = () => editHistoryEntry(view);
+      return;
+    }
+    document.getElementById('btn-save-history').onclick = () => saveCurrentToHistory();
     document.getElementById('btn-back-edit').onclick = () => navigateTo('new');
   }
 
@@ -1007,6 +1234,7 @@
         }]
       },
       options: {
+        font: { family: "'Open Sauce Sans', sans-serif" },
         responsive: true,
         maintainAspectRatio: false,
         plugins: {
@@ -1028,34 +1256,298 @@
             position: 'top',
             title: { display: true, text: 'Kumulatif Tumbukan', color: textCol, font: { size: 11, weight: '600' } },
             grid: { color: gridCol },
-            ticks: { color: textCol, font: { family: 'JetBrains Mono', size: 10 } }
+            ticks: { color: textCol, font: { size: 10 } }
           },
           y: {
             reverse: true,
             title: { display: true, text: 'Kumulatif Penetrasi (mm)', color: textCol, font: { size: 11, weight: '600' } },
             grid: { color: gridCol },
-            ticks: { color: textCol, font: { family: 'JetBrains Mono', size: 10 } }
+            ticks: { color: textCol, font: { size: 10 } }
           }
         }
       }
     });
   }
 
+  /* ================== DASHBOARD HASIL ================== */
+  const DASH_PRESETS = [
+    { days: 7, label: '7 Hari' },
+    { days: 30, label: '30 Hari' },
+    { days: 0, label: 'Semua' }
+  ];
+
+  function presetRange(days) {
+    if (!days) return { start: '', end: '' };
+    const start = new Date();
+    start.setDate(start.getDate() - (days - 1));
+    return { start: localISODate(start), end: localISODate(new Date()) };
+  }
+
+  function localISODate(d) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function setDashboardFilter(filter) {
+    state.filter = filter;
+    saveFilter(filter);
+    renderDashboard();
+  }
+
+  function renderDashboard() {
+    const wrap = document.getElementById('result-content');
+    const { start, end } = state.filter;
+    const all = getEnrichedHistory();
+    const list = filterEnriched(all, state.filter)
+      .sort((a, b) => (b.entry.header.tanggal || '').localeCompare(a.entry.header.tanggal || ''));
+    const hasCurrent = state.rows.length > 1 && state.rows[1].penetrasi;
+
+    wrap.innerHTML = `
+      <div class="hero">
+        <div class="hero-eyebrow">Ringkasan Data Uji</div>
+        <div class="hero-title">Dashboard Hasil</div>
+        <div class="hero-desc">Pilih rentang tanggal uji untuk melihat ringkasan, lalu gulir ke bawah untuk setiap data uji.</div>
+      </div>
+
+      ${hasCurrent ? '<button class="btn btn-secondary btn-block dash-current" id="btn-dash-current">Lihat Hasil Uji yang Sedang Diisi</button>' : ''}
+
+      <div class="filter-bar">
+        <div class="dash-presets">
+          ${DASH_PRESETS.map(p => {
+            const r = presetRange(p.days);
+            return `<button class="history-filter-chip ${r.start === start && r.end === end ? 'active' : ''}" data-days="${p.days}">${p.label}</button>`;
+          }).join('')}
+        </div>
+        <div class="filter-row dash-range">
+          <div class="field">
+            <label class="field-label" for="dash-start">Dari Tanggal</label>
+            <input class="field-input" id="dash-start" type="date" value="${escapeHtml(start)}">
+          </div>
+          <div class="field">
+            <label class="field-label" for="dash-end">Sampai Tanggal</label>
+            <input class="field-input" id="dash-end" type="date" value="${escapeHtml(end)}">
+          </div>
+        </div>
+      </div>
+
+      ${list.length ? dashboardBody(list) : dashboardEmpty(all.length, start, end)}
+    `;
+
+    if (hasCurrent) document.getElementById('btn-dash-current').onclick = viewCurrentResult;
+    wrap.querySelectorAll('[data-days]').forEach(b => {
+      b.onclick = () => setDashboardFilter(presetRange(Number(b.dataset.days)));
+    });
+    document.getElementById('dash-start').onchange = (e) => setDashboardFilter({ ...state.filter, start: e.target.value });
+    document.getElementById('dash-end').onchange = (e) => setDashboardFilter({ ...state.filter, end: e.target.value });
+    wrap.querySelectorAll('.history-item').forEach(item => {
+      item.onclick = () => navigateTo('result', list.find(x => x.entry.id === item.dataset.id).entry);
+    });
+    if (list.length) setTimeout(() => renderDashboardChart(list), 50);
+  }
+
+  function dashboardEmpty(total, start, end) {
+    const [title, desc] = !total
+      ? ['Belum Ada Data Uji', 'Data uji yang Anda simpan lewat tombol "Simpan Riwayat" akan diringkas di sini.']
+      : (start && end && start > end)
+        ? ['Rentang Tanggal Terbalik', 'Tanggal awal melewati tanggal akhir. Silakan sesuaikan rentangnya.']
+        : ['Tidak Ada Data Uji', 'Tidak ada data uji pada rentang tanggal ini. Coba rentang lain atau pilih Semua.'];
+    return `
+      <div class="empty-state">
+        <div class="empty-state-title">${title}</div>
+        <div class="empty-state-desc">${desc}</div>
+      </div>`;
+  }
+
+  function dashboardBody(list) {
+    const pass = list.filter(x => x.compliance.sesuai).length;
+    // Data lama yang isiannya salah tidak ikut dirata-rata
+    const cbrs = list.filter(x => !x.result.issues.length).map(x => x.result.avgCBR).filter(v => v != null);
+    const pct = v => (v == null ? '—' : v.toFixed(2) + '%');
+    const avg = cbrs.length ? cbrs.reduce((s, v) => s + v, 0) / cbrs.length : null;
+    const astm = list.filter(x => x.entry.header.metode === METODE_ASTM).length;
+    const tiles = [
+      ['Total Uji', list.length],
+      ['Sesuai', pass],
+      ['Tidak Sesuai', list.length - pass],
+      ['CBR Rata-Rata', pct(avg)],
+      ['CBR Terendah', pct(cbrs.length ? Math.min(...cbrs) : null)],
+      ['CBR Tertinggi', pct(cbrs.length ? Math.max(...cbrs) : null)]
+    ];
+    return `
+      <div class="section">
+        <div class="section-header">
+          <div class="section-title">Ringkasan</div>
+          <div class="section-num">${((pass / list.length) * 100).toFixed(1)}% Sesuai</div>
+        </div>
+        <div class="filter-stats dash-tiles">
+          ${tiles.map(([label, val]) => `
+            <div class="filter-stat">
+              <div class="filter-stat-label">${label}</div>
+              <div class="filter-stat-val">${val}</div>
+            </div>`).join('')}
+        </div>
+        <div class="field-hint">Nilai CBR adalah rata-rata tiap titik uji. Sesuai bila rata-rata dan CBR minimum memenuhi acuan.${astm && astm < list.length ? ` Gabungan ${list.length - astm} uji SE PU dan ${astm} uji ASTM, yang cara hitungnya berbeda.` : ''}</div>
+      </div>
+
+      <div class="section">
+        <div class="chart-wrap">
+          <div class="chart-title">CBR Rata-Rata per Titik Uji</div>
+          <div class="chart-canvas-wrap"><canvas id="dash-chart"></canvas></div>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-header">
+          <div class="section-title">Data Uji</div>
+          <div class="section-num">${list.length} titik</div>
+        </div>
+        <div class="history-list">${list.map(x => historyItemHtml(x, formatDateID(x.entry.header.tanggal))).join('')}</div>
+      </div>`;
+  }
+
+  function renderDashboardChart(list) {
+    const canvas = document.getElementById('dash-chart');
+    if (!canvas) return;
+    if (state.lastChart) state.lastChart.destroy();
+
+    const css = getComputedStyle(document.documentElement);
+    const ink = name => css.getPropertyValue(name).trim();
+    const DAY = 86400000;
+    const dayLabel = d => {
+      const t = new Date(d * DAY);
+      return `${t.getUTCDate()}/${t.getUTCMonth() + 1}/${String(t.getUTCFullYear()).slice(-2)}`;
+    };
+    const points = list
+      .filter(x => x.result.avgCBR != null && x.entry.header.tanggal)
+      .map(x => ({
+        x: Date.parse(x.entry.header.tanggal) / DAY,
+        y: x.result.avgCBR,
+        sesuai: x.compliance.sesuai,
+        lokasi: x.entry.header.lokasi || 'Tanpa Lokasi'
+      }));
+    if (!points.length) return;
+    const xMin = Math.min(...points.map(p => p.x)) - 1;
+    const xMax = Math.max(...points.map(p => p.x)) + 1;
+    const series = (label, ok, color, pointStyle) => ({
+      label, data: points.filter(p => p.sesuai === ok), pointStyle,
+      backgroundColor: ink(color), borderColor: ink('--bg-card'), borderWidth: 2,
+      pointRadius: 7, pointHoverRadius: 9, pointHitRadius: 14
+    });
+    const datasets = [
+      series('Sesuai', true, '--success', 'circle'),
+      series('Tidak Sesuai', false, '--danger', 'triangle')
+    ];
+    // Garis acuan hanya bermakna bila semua uji disimpan dengan acuan yang sama
+    const acuan = [...new Set(list.map(x => (x.entry.settings || state.settings).acuanAvg))];
+    if (acuan.length === 1) {
+      datasets.push({
+        label: `Acuan ${acuan[0].toFixed(2)}%`, type: 'line', pointStyle: 'line',
+        data: [{ x: xMin, y: acuan[0] }, { x: xMax, y: acuan[0] }],
+        borderColor: ink('--text-mute'), borderWidth: 2, borderDash: [6, 4],
+        pointRadius: 0, pointHoverRadius: 0, pointHitRadius: 0
+      });
+    }
+    const textCol = ink('--chart-text');
+    const axis = (text, extra) => ({
+      title: { display: true, text, color: textCol, font: { size: 11, weight: '600' } },
+      grid: { color: ink('--chart-grid') },
+      ...extra
+    });
+    state.lastChart = new Chart(canvas, {
+      type: 'scatter',
+      data: { datasets },
+      options: {
+        font: { family: "'Open Sauce Sans', sans-serif" },
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom', labels: { usePointStyle: true, color: textCol, font: { size: 11 } } },
+          tooltip: {
+            backgroundColor: ink('--bg-card'), titleColor: ink('--text'), bodyColor: textCol,
+            borderColor: ink('--border'), borderWidth: 1, displayColors: false,
+            callbacks: {
+              title: items => (items.length ? items[0].raw.lokasi : ''),
+              label: c => `${dayLabel(c.raw.x)} · CBR ${c.raw.y.toFixed(2)}% · ${c.dataset.label}`
+            }
+          }
+        },
+        scales: {
+          x: axis('Tanggal Uji', {
+            min: xMin, max: xMax,
+            ticks: { color: textCol, font: { size: 10 }, precision: 0, maxTicksLimit: 7, maxRotation: 0, callback: v => (Number.isInteger(v) ? dayLabel(v) : '') }
+          }),
+          y: axis('CBR (%)', { beginAtZero: true, ticks: { color: textCol, font: { size: 10 } } })
+        }
+      }
+    });
+  }
+
   /* ================== HISTORY ================== */
+  const HEADER_KEYS = ['lokasi', 'easting', 'northing', 'tanggal', 'konus', 'metode', 'hammer', 'dikerjakan', 'dihitung', 'keterangan'];
+
+  // Sidik isi data uji, untuk mengetahui apakah dua data sama persis
+  function contentKey(header, rows, settings) {
+    return JSON.stringify([
+      HEADER_KEYS.map(k => header[k] || ''),
+      trimRows(rows).map(r => [Number(r.tumbukan) || 0, Number(r.penetrasi) || 0]),
+      [settings.acuanAvg, settings.acuanMin, settings.qFactor]
+    ]);
+  }
+
+  function entryKey(entry) {
+    return contentKey(entry.header, migrateRows(entry.rows), entry.settings || state.settings);
+  }
+
   function saveCurrentToHistory() {
     if (!state.lastResult) return;
-    const history = loadHistory();
-    const id = 'cbr_' + Date.now();
-    const entry = {
-      id,
-      savedAt: new Date().toISOString(),
-      header: state.lastResult.header,
-      rows: state.lastResult.rows,
-      settings: { ...state.settings }
+    const { rows, settings } = state.lastResult;
+    // Penanda asal data hanya dipakai di formulir, tidak ikut disimpan
+    const { riwayatId, dariRiwayat, ...header } = state.lastResult.header;
+    const store = (id) => {
+      const entry = { id, savedAt: new Date().toISOString(), header, rows, settings: { ...settings } };
+      if (!saveHistory([entry, ...loadHistory().filter(h => h.id !== id)])) return;
+      state.header.riwayatId = id;
+      saveDraft();
+      toast('Hasil berhasil disimpan ke riwayat', 'success');
     };
-    history.unshift(entry);
-    saveHistory(history);
-    toast('Hasil berhasil disimpan ke riwayat', 'success');
+    const storeNew = () => store('cbr_' + Date.now());
+
+    const saved = loadHistory().find(h => h.id === state.header.riwayatId);
+    if (!saved) { storeNew(); return; }
+    if (entryKey(saved) === contentKey(header, rows, settings)) {
+      toast('Data ini sudah tersimpan di riwayat', 'info');
+      return;
+    }
+    showModal(
+      'Perbarui atau Simpan Baru?',
+      `Isian ini berasal dari data tersimpan "${saved.header.lokasi || 'Tanpa Lokasi'}" (${formatDateID(saved.header.tanggal)}) dan sudah berubah.`,
+      storeNew,
+      { confirmText: 'Simpan Baru', alt: { text: 'Perbarui', onClick: () => store(saved.id) } }
+    );
+  }
+
+  // Jalankan action setelah memastikan isian yang belum tersimpan boleh ditimpa
+  function guardForm(action) {
+    const h = state.header;
+    const hasData = trimRows(state.rows).length > 1
+      || ['lokasi', 'easting', 'northing', 'keterangan'].some(k => h[k]);
+    const saved = loadHistory().find(x => x.id === h.riwayatId);
+    if (!hasData || (saved && entryKey(saved) === contentKey(h, state.rows, state.settings))) {
+      action();
+      return;
+    }
+    showModal('Ganti Isian Sekarang?', 'Isian di Uji Baru belum disimpan ke riwayat dan akan hilang.', action,
+      { danger: true, confirmText: 'Ya, Ganti' });
+  }
+
+  function editHistoryEntry(entry) {
+    guardForm(() => {
+      state.header = { ...defaultHeader(), ...entry.header, dariRiwayat: true, riwayatId: entry.id };
+      state.rows = migrateRows(entry.rows);
+      populateHeader();
+      renderRows();
+      saveDraft();
+      navigateTo('new');
+    });
   }
 
   // v1.4: get full history enriched with compliance evaluation
@@ -1148,39 +1640,7 @@
       return;
     }
 
-    const html = `<div class="history-list">${filtered.map(({ entry: h, result, compliance }) => {
-      const metodeTag = (h.header.metode === METODE_ASTM) ? 'ASTM' : 'SE PU';
-      const metodeColor = (h.header.metode === METODE_ASTM) ? 'background: rgba(99,102,241,0.15); color: #818cf8;' : 'background: rgba(243,146,0,0.15); color: var(--accent-2);';
-      return `
-        <div class="history-item" data-id="${h.id}">
-          <div class="history-item-head">
-            <div style="flex:1; min-width: 0;">
-              <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
-                <span style="font-size:9px;font-weight:700;padding:2px 6px;border-radius:4px;letter-spacing:0.05em;${metodeColor}">${metodeTag}</span>
-              </div>
-              <div class="history-item-title">${escapeHtml(h.header.lokasi || 'Tanpa Lokasi')}</div>
-              <div class="history-item-date">${formatDateTimeID(h.savedAt)}</div>
-            </div>
-            <div class="history-status ${compliance.sesuai ? 'success' : 'danger'}">${compliance.sesuai ? 'Sesuai' : 'Tidak'}</div>
-          </div>
-          <div class="history-item-meta">
-            <div class="history-meta-item">
-              <div class="history-meta-label">DCP avg</div>
-              <div class="history-meta-val">${result.avgDCP ? result.avgDCP.toFixed(2) : '—'}</div>
-            </div>
-            <div class="history-meta-item">
-              <div class="history-meta-label">CBR avg</div>
-              <div class="history-meta-val">${result.avgCBR ? result.avgCBR.toFixed(2) + '%' : '—'}</div>
-            </div>
-            <div class="history-meta-item">
-              <div class="history-meta-label">Konus</div>
-              <div class="history-meta-val">${h.header.konus}°</div>
-            </div>
-          </div>
-        </div>
-      `;
-    }).join('')}</div>`;
-    wrap.innerHTML = html;
+    wrap.innerHTML = `<div class="history-list">${filtered.map(x => historyItemHtml(x, formatDateTimeID(x.entry.savedAt))).join('')}</div>`;
 
     wrap.querySelectorAll('.history-item').forEach(item => {
       item.addEventListener('click', () => {
@@ -1191,55 +1651,131 @@
     });
   }
 
+  function historyItemHtml({ entry: h, result, compliance }, dateText) {
+      const metodeTag = (h.header.metode === METODE_ASTM) ? 'ASTM' : 'SE PU';
+      const metodeColor = (h.header.metode === METODE_ASTM) ? 'background: rgba(99,102,241,0.15); color: #818cf8;' : 'background: rgba(243,146,0,0.15); color: var(--accent-text);';
+      return `
+        <div class="history-item" data-id="${h.id}">
+          <div class="history-item-head">
+            <div style="flex:1; min-width: 0;">
+              <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
+                <span style="font-size:9px;font-weight:700;padding:2px 6px;border-radius:4px;letter-spacing:0.05em;${metodeColor}">${metodeTag}</span>
+              </div>
+              <div class="history-item-title">${escapeHtml(h.header.lokasi || 'Tanpa Lokasi')}</div>
+              <div class="history-item-date">${dateText}</div>
+            </div>
+            <div class="history-status ${compliance.sesuai ? 'success' : 'danger'}">${compliance.sesuai ? 'Sesuai' : 'Tidak'}</div>
+          </div>
+          <div class="history-item-meta">
+            <div class="history-meta-item">
+              <div class="history-meta-label">DCP Rata-Rata</div>
+              <div class="history-meta-val">${result.avgDCP ? result.avgDCP.toFixed(2) : '—'}</div>
+            </div>
+            <div class="history-meta-item">
+              <div class="history-meta-label">CBR Rata-Rata</div>
+              <div class="history-meta-val">${result.avgCBR ? result.avgCBR.toFixed(2) + '%' : '—'}</div>
+            </div>
+            <div class="history-meta-item">
+              <div class="history-meta-label">Konus</div>
+              <div class="history-meta-val">${h.header.konus}°</div>
+            </div>
+          </div>
+        </div>
+      `;
+  }
+
   function openHistoryItem(entry) {
     showModal(
-      escapeHtml(entry.header.lokasi || 'Riwayat'),
-      `Disimpan: ${formatDateTimeID(entry.savedAt)}\n\nApa yang ingin Anda lakukan dengan riwayat ini?`,
-      null
+      entry.header.lokasi || 'Riwayat',
+      `Disimpan: ${formatDateTimeID(entry.savedAt)}`,
+      () => navigateTo('result', entry),
+      {
+        confirmText: 'Buka & Lihat',
+        cancelText: 'Tutup',
+        alt: { text: 'Hapus', danger: true, onClick: () => confirmDeleteEntry(entry) }
+      }
     );
-    const confirmBtn = document.getElementById('modal-confirm');
-    const cancelBtn = document.getElementById('modal-cancel');
-    confirmBtn.textContent = 'Buka & Lihat';
-    cancelBtn.textContent = 'Tutup';
-    confirmBtn.className = 'btn btn-primary';
-    confirmBtn.onclick = () => {
-      document.getElementById('modal').classList.remove('show');
-      state.header = { ...entry.header };
-      state.rows = migrateRows(entry.rows.map(r => ({ ...r })));
-      populateHeader();
-      renderRows();
-      navigateTo('result');
-    };
+  }
 
-    // Add a delete option via long-press alternative — using a third button workaround
-    // We'll re-add a delete action button below
-    const modalActions = document.querySelector('.modal-actions');
-    let delBtn = document.getElementById('modal-del');
-    if (delBtn) delBtn.remove();
-    delBtn = document.createElement('button');
-    delBtn.id = 'modal-del';
-    delBtn.className = 'btn btn-danger';
-    delBtn.style.flex = '0 0 auto';
-    delBtn.innerHTML = '<svg style="width:16px;height:16px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-2 14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L5 6"/></svg>';
-    delBtn.onclick = () => {
-      document.getElementById('modal').classList.remove('show');
-      const history = loadHistory().filter(h => h.id !== entry.id);
-      saveHistory(history);
-      renderHistory();
-      toast('Riwayat dihapus', 'info');
-    };
-    modalActions.appendChild(delBtn);
+  function confirmDeleteEntry(entry) {
+    showModal(
+      'Hapus Data Uji?',
+      `"${entry.header.lokasi || 'Tanpa Lokasi'}" akan dihapus permanen dari riwayat.`,
+      () => {
+        if (!saveHistory(loadHistory().filter(h => h.id !== entry.id))) return;
+        renderHistory();
+        toast('Riwayat dihapus', 'info');
+      },
+      { danger: true, confirmText: 'Ya, Hapus' }
+    );
+  }
 
-    // Cleanup the delete button when modal closes via cancel
-    const origCancel = cancelBtn.onclick;
-    cancelBtn.onclick = () => {
-      if (origCancel) origCancel();
-      delBtn.remove();
-    };
+  /* ================== CADANGAN DATA ================== */
+  const BACKUP_APP = 'cbr-mobile';
+
+  function exportBackup() {
+    const history = loadHistory();
+    if (!history.length) {
+      toast('Belum ada riwayat untuk dicadangkan', 'info');
+      return;
+    }
+    const data = { app: BACKUP_APP, version: APP_VERSION, exportedAt: new Date().toISOString(), history };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `CBR-Mobile-Cadangan-${localISODate(new Date())}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(`Cadangan ${history.length} data uji dibuat`, 'success');
+  }
+
+  // Isi file cadangan tidak dipercaya begitu saja: hanya field yang dikenal, dengan tipe yang benar
+  function cleanBackupEntry(h) {
+    if (!h || !h.header || !Array.isArray(h.rows) || !/^cbr_\w+$/.test(h.id)) return null;
+    const rows = migrateRows(h.rows.filter(r => r && typeof r === 'object'));
+    if (rows.length < 2) return null;
+    const text = v => String(v == null ? '' : v).slice(0, 200);
+    const pick = (v, allowed) => (allowed.includes(String(v)) ? String(v) : allowed[0]);
+    const header = {};
+    HEADER_KEYS.forEach(k => { header[k] = text(h.header[k]); });
+    header.konus = pick(h.header.konus, ['60', '30']);
+    header.metode = pick(h.header.metode, [METODE_SEPU, METODE_ASTM]);
+    header.hammer = pick(h.header.hammer, ['8', '4.6']);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(header.tanggal)) header.tanggal = '';
+    const settings = { ...DEFAULT_SETTINGS };
+    Object.keys(settings).forEach(k => {
+      const v = (h.settings || {})[k];
+      if (typeof settings[k] === 'number' ? Number.isFinite(v) : typeof v === 'string') settings[k] = v;
+    });
+    const savedAt = isNaN(Date.parse(h.savedAt)) ? new Date() : new Date(h.savedAt);
+    return { id: h.id, savedAt: savedAt.toISOString(), header, rows, settings };
+  }
+
+  async function importBackup(file) {
+    let data;
+    try { data = JSON.parse(await file.text()); } catch (e) { data = null; }
+    if (!data || data.app !== BACKUP_APP || !Array.isArray(data.history)) {
+      toast('File ini bukan cadangan CBR Mobile', 'danger', 4000);
+      return;
+    }
+    const ids = new Set(loadHistory().map(h => h.id));
+    const entries = data.history.map(cleanBackupEntry);
+    const bad = entries.filter(h => !h).length;
+    const fresh = entries.filter(h => h && !ids.has(h.id) && ids.add(h.id));
+    const badText = bad ? ` ${bad} data rusak dilewati.` : '';
+    if (!fresh.length) {
+      toast(`Tidak ada data baru di cadangan ini.${badText}`, 'info', 4000);
+      return;
+    }
+    showModal('Pulihkan Cadangan?', `${fresh.length} data uji akan ditambahkan. Riwayat yang sudah ada tidak berubah.${badText}`, () => {
+      const merged = [...loadHistory(), ...fresh].sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+      if (saveHistory(merged)) toast(`${fresh.length} data uji dipulihkan`, 'success');
+    }, { confirmText: 'Pulihkan' });
   }
 
   /* ================== SETTINGS ================== */
   function populateSettings() {
+    document.querySelectorAll('.setting-input').forEach(el => el.classList.remove('error'));
     document.getElementById('set-acuan-avg').value = state.settings.acuanAvg;
     document.getElementById('set-acuan-min').value = state.settings.acuanMin;
     document.getElementById('set-q-factor').value = state.settings.qFactor;
@@ -1249,10 +1785,22 @@
   }
 
   function saveSettingsFromForm() {
+    const num = id => parseFloat(document.getElementById(id).value);
+    const acuanAvg = num('set-acuan-avg'), acuanMin = num('set-acuan-min'), qFactor = num('set-q-factor');
+    const bad = [
+      ['set-acuan-avg', !(acuanAvg > 0 && acuanAvg <= 100), 'Rata-Rata Acuan harus antara 0 dan 100'],
+      ['set-acuan-min', !(acuanMin > 0 && acuanMin <= 100), 'Range Min Acuan harus antara 0 dan 100'],
+      ['set-acuan-min', acuanMin > acuanAvg, 'Range Min Acuan tidak boleh lebih besar dari Rata-Rata Acuan'],
+      ['set-q-factor', !(qFactor > 0), 'Faktor q Ultimate harus lebih dari 0']
+    ].find(x => x[1]);
+    document.querySelectorAll('.setting-input').forEach(el => el.classList.toggle('error', !!bad && el.id === bad[0]));
+    if (bad) {
+      document.getElementById(bad[0]).focus();
+      toast(`Belum disimpan: ${bad[2]}`, 'danger', 4000);
+      return;
+    }
     const newS = {
-      acuanAvg: parseFloat(document.getElementById('set-acuan-avg').value) || DEFAULT_SETTINGS.acuanAvg,
-      acuanMin: parseFloat(document.getElementById('set-acuan-min').value) || DEFAULT_SETTINGS.acuanMin,
-      qFactor: parseFloat(document.getElementById('set-q-factor').value) || DEFAULT_SETTINGS.qFactor,
+      acuanAvg, acuanMin, qFactor,
       projName: document.getElementById('set-proj-name').value || DEFAULT_SETTINGS.projName,
       projLoc: document.getElementById('set-proj-loc').value || DEFAULT_SETTINGS.projLoc,
       docCode: document.getElementById('set-doc-code').value || DEFAULT_SETTINGS.docCode
@@ -1300,7 +1848,7 @@
         lokasi: 'STA 1+500 (Jalan Hauling A)',
         easting: '369925.032',
         northing: '9582350.754',
-        tanggal: new Date().toISOString().slice(0, 10),
+        tanggal: localISODate(new Date()),
         konus: '60',
         metode: METODE_ASTM,
         hammer: '8',
@@ -1364,7 +1912,7 @@
 
   function clearAllHistory() {
     showModal('Hapus Semua Riwayat?', 'Tindakan ini tidak dapat dibatalkan. Semua riwayat perhitungan akan dihapus permanen.', () => {
-      saveHistory([]);
+      if (!saveHistory([])) return;
       toast('Semua riwayat dihapus', 'info');
       if (state.page === 'history') renderHistory();
     }, { danger: true, confirmText: 'Ya, Hapus Semua' });
@@ -1385,7 +1933,7 @@
     }
   }
 
-  async function generatePDF({ result, compliance, header, rows }) {
+  async function generatePDF({ result, compliance, header, rows, settings }) {
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
     const pageW = doc.internal.pageSize.getWidth();
@@ -1422,17 +1970,11 @@
       ['Tanggal', ': ' + dateID]
     ];
 
-    leftCol.forEach((row, i) => {
-      doc.setFont('helvetica', 'normal');
-      doc.text(row[0], margin, y + (i * 5));
-      doc.text(row[1], margin + 28, y + (i * 5));
-    });
-    rightCol.forEach((row, i) => {
-      doc.text(row[0], pageW / 2 + 5, y + (i * 5));
-      doc.text(row[1], pageW / 2 + 5 + 28, y + (i * 5));
-    });
-
-    y += 22;
+    y = drawPDFInfo(doc, leftCol, rightCol, y, margin, pageW, 28);
+    // Halaman lanjutan tabel memakai kop yang sama
+    const headerOnNewPage = (data) => {
+      if (data.pageNumber > 1) drawPDFHeader(doc, margin, contentW, pageW);
+    };
 
     // Build table data
     const tableHead = [['Jumlah\nTumbukan', 'Kumulatif\nTumbukan', 'Penetrasi', 'Kumulatif\nPenetrasi', 'DCP', 'LOG DCP', 'CBR (%)']];
@@ -1457,7 +1999,8 @@
       body: tableBody,
       startY: y,
       theme: 'grid',
-      margin: { left: margin, right: margin },
+      margin: { left: margin, right: margin, top: 42 },
+      didDrawPage: headerOnNewPage,
       styles: {
         fontSize: 8.5,
         cellPadding: 1.5,
@@ -1501,11 +2044,17 @@
 
     // After table - summary rows
     let endY = doc.lastAutoTable.finalY + 1;
+    if (endY + 26 > pageH - 14) {
+      // Ringkasan tidak muat di sisa halaman
+      doc.addPage();
+      drawPDFHeader(doc, margin, contentW, pageW);
+      endY = 42;
+    }
 
     const sumRows = [
       ['RATA-RATA', result.avgCBR != null ? result.avgCBR.toFixed(2) : '—'],
-      ['RATA-RATA ACUAN', state.settings.acuanAvg.toFixed(2)],
-      ['RANGE MIN ACUAN', state.settings.acuanMin.toFixed(2)]
+      ['RATA-RATA ACUAN', settings.acuanAvg.toFixed(2)],
+      ['RANGE MIN ACUAN', settings.acuanMin.toFixed(2)]
     ];
     doc.autoTable({
       body: sumRows,
@@ -1525,6 +2074,12 @@
     });
 
     let csY = doc.lastAutoTable.finalY + 6;
+    if (csY + 22 > pageH - 12) {
+      doc.addPage();
+      drawPDFHeader(doc, margin, contentW, pageW);
+      csY = 42;
+    }
+    doc.setTextColor(0, 0, 0);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
     doc.text('KESIMPULAN', margin, csY);
@@ -1539,7 +2094,13 @@
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(8);
     doc.setTextColor(100, 100, 100);
-    doc.text('Metode: ' + METODE_LABELS[metode] + (isASTM ? ' · Formula: CBR = min(100, 292/DCP^1.12)' : ' · Formula: log CBR = 2.8135 - 1.313·log(DCP) [Webster 1992]'), margin, csY);
+    const formula = isASTM
+      ? 'CBR = min(100, 292/DCP^1.12)'
+      : String(header.konus) === '30'
+        ? 'log CBR = 1.352 - 1.125·log(DCP/10)'
+        : 'log CBR = 2.8135 - 1.313·log(DCP)';
+    doc.text(`Metode: ${METODE_LABELS[metode]} · Formula: ${formula}`, margin, csY);
+    if (!compliance.sesuai) doc.text(doc.splitTextToSize(`Keterangan: ${compliance.reason}`, contentW), margin, csY + 4);
     doc.setTextColor(0, 0, 0);
 
     // ============ PAGE 2 - Chart ============
@@ -1547,16 +2108,7 @@
     drawPDFHeader(doc, margin, contentW, pageW);
     let y2 = 42;
 
-    leftCol.forEach((row, i) => {
-      doc.text(row[0], margin, y2 + (i * 5));
-      doc.text(row[1], margin + 28, y2 + (i * 5));
-    });
-    rightCol.forEach((row, i) => {
-      doc.text(row[0], pageW / 2 + 5, y2 + (i * 5));
-      doc.text(row[1], pageW / 2 + 5 + 28, y2 + (i * 5));
-    });
-
-    y2 += 22;
+    y2 = drawPDFInfo(doc, leftCol, rightCol, y2, margin, pageW, 28);
 
     // Chart title
     doc.setFontSize(11);
@@ -1568,7 +2120,8 @@
     if (chartImg) {
       const imgW = contentW;
       const imgH = imgW * 0.65;
-      doc.addImage(chartImg, 'PNG', margin, y2, imgW, imgH);
+      // 'FAST' = kompresi tanpa penurunan kualitas; tanpa ini PDF menjadi ±6,5 MB
+      doc.addImage(chartImg, 'PNG', margin, y2, imgW, imgH, undefined, 'FAST');
     }
 
     // Footer with file code
@@ -1578,6 +2131,27 @@
     const filename = `CBR-${(header.lokasi || 'Test').replace(/[^a-zA-Z0-9_+#-]/g, '_')}-${(header.tanggal || 'date').replace(/-/g, '')}.pdf`;
     doc.save(filename);
     toast('PDF berhasil dibuat', 'success');
+  }
+
+  // Blok keterangan dua kolom. Isi yang panjang dilipat ke bawah supaya tidak menimpa kolom sebelah.
+  // Mengembalikan posisi y setelah blok.
+  function drawPDFInfo(doc, left, right, y, margin, pageW, labelW) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    doc.setTextColor(0, 0, 0);
+    const x2 = pageW / 2 + 5;
+    const put = (row, x, width) => {
+      const lines = doc.splitTextToSize(row[1].replace(/^: /, ''), width - labelW - 2);
+      doc.text(row[0], x, y);
+      doc.text(':', x + labelW, y);
+      doc.text(lines, x + labelW + 2, y, { lineHeightFactor: 1.15 });
+      return lines.length;
+    };
+    left.forEach((row, i) => {
+      const n = Math.max(put(row, margin, x2 - margin - 3), put(right[i], x2, pageW - margin - x2));
+      y += 5 + (n - 1) * 4.2;
+    });
+    return y + 7;
   }
 
   function drawPDFHeader(doc, margin, contentW, pageW) {
@@ -1707,7 +2281,7 @@
     const pass = filtered.filter(x => x.compliance.sesuai).length;
     const fail = total - pass;
     const rate = ((pass / total) * 100).toFixed(1);
-    const cbrValues = filtered.map(x => x.result.avgCBR).filter(v => v != null && !isNaN(v));
+    const cbrValues = filtered.filter(x => !x.result.issues.length).map(x => x.result.avgCBR).filter(v => v != null && !isNaN(v));
     const avgCBRall = cbrValues.length ? (cbrValues.reduce((s, v) => s + v, 0) / cbrValues.length) : null;
     const minCBRall = cbrValues.length ? Math.min(...cbrValues) : null;
     const maxCBRall = cbrValues.length ? Math.max(...cbrValues) : null;
@@ -1716,6 +2290,13 @@
     // v1.5: breakdown metode
     const metodeASTM = filtered.filter(x => x.entry.header.metode === METODE_ASTM).length;
     const metodeSEPU = total - metodeASTM;
+    // Tiap titik dinilai dengan acuan saat disimpan; sebut rentangnya bila berbeda-beda
+    const settingsOf = x => x.entry.settings || state.settings;
+    const acuanLabel = (key, unit) => {
+      const vals = filtered.map(x => settingsOf(x)[key]);
+      const lo = Math.min(...vals), hi = Math.max(...vals);
+      return (lo === hi ? lo.toFixed(2) : `${lo.toFixed(2)} - ${hi.toFixed(2)}`) + unit;
+    };
 
     // Dates
     const dates = filtered.map(x => x.entry.header.tanggal).filter(Boolean).sort();
@@ -1743,16 +2324,7 @@
       ['Tgl. Uji Pertama', ': ' + formatDateID(firstDate)],
       ['Tgl. Uji Terakhir', ': ' + formatDateID(lastDate)]
     ];
-    infoLeft.forEach((r, i) => {
-      doc.setFont('helvetica', 'normal');
-      doc.text(r[0], margin, y + (i * 5));
-      doc.text(r[1], margin + 32, y + (i * 5));
-    });
-    infoRight.forEach((r, i) => {
-      doc.text(r[0], pageW / 2 + 5, y + (i * 5));
-      doc.text(r[1], pageW / 2 + 5 + 32, y + (i * 5));
-    });
-    y += 22;
+    y = drawPDFInfo(doc, infoLeft, infoRight, y, margin, pageW, 30);
 
     // Executive Summary header
     doc.setFont('helvetica', 'bold');
@@ -1784,10 +2356,11 @@
       doc.setFontSize(18);
       doc.setTextColor(0, 0, 0);
       doc.text(s.val, cx, y + 18, { align: 'center' });
+      const valW = doc.getTextWidth(s.val);
       if (s.unit) {
         doc.setFontSize(10);
         doc.setFont('helvetica', 'normal');
-        doc.text(s.unit, cx + 10, y + 18);
+        doc.text(s.unit, cx + valW / 2 + 1, y + 18);
       }
       // Color coded footer bar for %compliance box
       if (i === 3) {
@@ -1811,11 +2384,11 @@
       margin: { left: margin, right: margin },
       body: [
         ['Avg CBR (Semua Titik)',    avgCBRall != null ? avgCBRall.toFixed(2) + ' %' : '—',
-         'Acuan Rata-Rata',          state.settings.acuanAvg.toFixed(2) + ' %'],
+         'Acuan Rata-Rata',          acuanLabel('acuanAvg', ' %')],
         ['CBR Terendah',             minCBRall != null ? minCBRall.toFixed(2) + ' %' : '—',
-         'Acuan Minimum Layer',      state.settings.acuanMin.toFixed(2) + ' %'],
+         'Acuan Minimum Layer',      acuanLabel('acuanMin', ' %')],
         ['CBR Tertinggi',            maxCBRall != null ? maxCBRall.toFixed(2) + ' %' : '—',
-         'Faktor q Ultimate',        state.settings.qFactor.toFixed(2)],
+         'Faktor q Ultimate',        acuanLabel('qFactor', '')],
         ['Metode SE PU',             String(metodeSEPU) + ' titik',
          'Metode ASTM D6951',        String(metodeASTM) + ' titik'],
         ['Konus 60°',                String(konus60) + ' titik',
@@ -1840,14 +2413,15 @@
       : (parseFloat(rate) >= 60)
       ? { text: 'HASIL: Compliance moderat — ada beberapa titik yang perlu perhatian untuk tindak lanjut pemadatan.', col: [251,146,60] }
       : { text: 'HASIL: Compliance rendah — mayoritas titik tidak sesuai acuan. Perlu evaluasi menyeluruh dan rekomendasi pemadatan material lebih lanjut.', col: [220,38,38] };
-    doc.setFillColor(verdict.col[0], verdict.col[1], verdict.col[2]);
-    doc.rect(margin, y, contentW, 10, 'F');
-    doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     const vLines = doc.splitTextToSize(verdict.text, contentW - 6);
+    const vBoxH = 10 + (vLines.length - 1) * 4;
+    doc.setFillColor(verdict.col[0], verdict.col[1], verdict.col[2]);
+    doc.rect(margin, y, contentW, vBoxH, 'F');
+    doc.setTextColor(255, 255, 255);
     doc.text(vLines, margin + 3, y + 6);
-    y += 10 + (vLines.length > 1 ? (vLines.length - 1) * 4 : 0) + 6;
+    y += vBoxH + 6;
 
     // ============ DETAIL TABLE (continues to next pages) ============
     doc.setTextColor(0, 0, 0);
@@ -1857,14 +2431,14 @@
     y += 3;
 
     // v1.5: Tambah kolom Metode untuk membedakan SE PU vs ASTM
-    const tableHead = [['#', 'Tanggal', 'Lokasi', 'Koordinat (E, N)', 'Metode', 'Kon.', 'Avg CBR', 'Min CBR', 'q Ult', 'Status']];
+    const tableHead = [['#', 'Tanggal', 'Lokasi', 'Koordinat (E, N)', 'Metode', 'Konus', 'Avg CBR', 'Min CBR', 'q Ult', 'Status']];
     const tableBody = filtered.map((x, i) => {
       const h = x.entry.header;
       const r = x.result;
-      const coord = (h.easting && h.northing)
-        ? `${Number(h.easting).toFixed(0)}, ${Number(h.northing).toFixed(0)}`
-        : '—';
-      const qU = r.avgCBR != null ? (r.avgCBR * state.settings.qFactor).toFixed(1) : '—';
+      const e = parseCoord(h.easting, 'easting');
+      const n = parseCoord(h.northing, 'northing');
+      const coord = (e !== null && n !== null) ? `${e.toFixed(0)}, ${n.toFixed(0)}` : '—';
+      const qU = r.avgCBR != null ? (r.avgCBR * settingsOf(x).qFactor).toFixed(1) : '—';
       const metodeTag = (h.metode === METODE_ASTM) ? 'ASTM' : 'SE PU';
       return [
         String(i + 1),
@@ -1914,7 +2488,7 @@
           if (data.column.index === 6) { // Avg CBR
             const v = parseFloat(data.cell.text[0]);
             if (!isNaN(v)) {
-              if (v < state.settings.acuanAvg) data.cell.styles.textColor = [220,38,38];
+              if (v < settingsOf(filtered[data.row.index]).acuanAvg) data.cell.styles.textColor = [220,38,38];
               else data.cell.styles.textColor = [34,197,94];
               data.cell.styles.fontStyle = 'bold';
             }
@@ -1922,7 +2496,7 @@
           if (data.column.index === 7) { // Min CBR
             const v = parseFloat(data.cell.text[0]);
             if (!isNaN(v)) {
-              if (v < state.settings.acuanMin) data.cell.styles.textColor = [220,38,38];
+              if (v < settingsOf(filtered[data.row.index]).acuanMin) data.cell.styles.textColor = [220,38,38];
               else data.cell.styles.textColor = [34,197,94];
             }
           }
@@ -1946,15 +2520,15 @@
         2: { cellWidth: 'auto', halign: 'left' },
         3: { cellWidth: 29 },
         4: { cellWidth: 13 },
-        5: { cellWidth: 9 },
+        5: { cellWidth: 13 },
         6: { cellWidth: 14 },
         7: { cellWidth: 14 },
         8: { cellWidth: 13 },
         9: { cellWidth: 16 }
       },
-      didDrawPage: () => {
-        // Redraw header on each page
-        drawComplianceHeader(doc, margin, contentW, pageW, 'COMPLIANCE REPORT SUMMARY');
+      didDrawPage: (data) => {
+        // Halaman pertama sudah punya kop
+        if (data.pageNumber > 1) drawComplianceHeader(doc, margin, contentW, pageW, 'COMPLIANCE REPORT SUMMARY');
       }
     });
 
@@ -1973,7 +2547,7 @@
     const periodTag = (state.filter.start || state.filter.end)
       ? `${(state.filter.start || '').replace(/-/g,'')}-${(state.filter.end || '').replace(/-/g,'')}`
       : 'all';
-    const filename = `Compliance-Report-${periodTag}-${new Date().toISOString().slice(0,10).replace(/-/g,'')}.pdf`;
+    const filename = `Compliance-Report-${periodTag}-${localISODate(new Date()).replace(/-/g,'')}.pdf`;
     doc.save(filename);
     toast('Compliance Report berhasil dibuat', 'success');
   }
@@ -2123,7 +2697,11 @@
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             const meta = c.getDatasetMeta(0);
+            // Titik yang banyak: labeli sebagian saja supaya tidak saling menimpa
+            const step = Math.ceil(data.length / 15);
             meta.data.forEach((point, i) => {
+              if (i % step && i !== data.length - 1) return;
+              if (i !== data.length - 1 && data.length - 1 - i < step) return;
               const v = data[i].y;
               const label = String(v);
               const tw = ctx.measureText(label).width + 8;
@@ -2153,6 +2731,134 @@
         }, 200);
       });
     });
+  }
+
+  /* ================== PROFIL PENGGUNA ================== */
+  const PROFILE_FIELDS = ['id', 'nama', 'jabatan', 'projek'];
+  const PROFILE_PHOTO_PX = 192;
+  const AVATAR_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
+  let draftPhoto = ''; // foto yang sedang dipilih di formulir, belum disimpan
+
+  function loadProfile() {
+    const empty = { id: '', nama: '', jabatan: '', projek: '', foto: '' };
+    try {
+      return { ...empty, ...JSON.parse(localStorage.getItem(STORAGE_KEYS.PROFILE) || '{}') };
+    } catch (e) { return empty; }
+  }
+
+  function renderAvatar(el, foto, nama) {
+    el.textContent = '';
+    if (foto) {
+      const img = document.createElement('img');
+      img.src = foto;
+      img.alt = '';
+      el.appendChild(img);
+      return;
+    }
+    const initials = nama.trim().split(/\s+/).slice(0, 2).map(w => w.charAt(0)).join('').toUpperCase();
+    if (initials) el.textContent = initials;
+    else el.innerHTML = AVATAR_ICON;
+  }
+
+  function renderProfile() {
+    const p = loadProfile();
+    const filled = PROFILE_FIELDS.some(k => p[k]);
+    document.getElementById('profile-name').textContent = p.nama || (filled ? '' : 'Isi Profil');
+    document.getElementById('profile-jabatan').textContent = p.jabatan;
+    document.getElementById('profile-meta').textContent = [p.id, p.projek].filter(Boolean).join(' · ');
+    renderAvatar(document.getElementById('profile-avatar'), p.foto, p.nama);
+  }
+
+  function renderPhotoPreview() {
+    renderAvatar(document.getElementById('profile-preview'), draftPhoto, document.getElementById('p-nama').value);
+    document.getElementById('btn-photo-remove').style.display = draftPhoto ? '' : 'none';
+  }
+
+  function openProfile() {
+    const p = loadProfile();
+    PROFILE_FIELDS.forEach(k => { document.getElementById('p-' + k).value = p[k]; });
+    draftPhoto = p.foto;
+    renderPhotoPreview();
+    document.getElementById('profile-modal').classList.add('show');
+  }
+
+  function closeProfile() {
+    document.getElementById('profile-modal').classList.remove('show');
+  }
+
+  // Potong persegi di tengah lalu kecilkan, supaya foto kamera tidak memenuhi localStorage
+  async function shrinkPhoto(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const side = Math.min(img.naturalWidth, img.naturalHeight);
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = PROFILE_PHOTO_PX;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, PROFILE_PHOTO_PX, PROFILE_PHOTO_PX);
+      ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side,
+        0, 0, PROFILE_PHOTO_PX, PROFILE_PHOTO_PX);
+      return canvas.toDataURL('image/jpeg', 0.85);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  // Ikutkan nama baru ke "Dikerjakan Oleh" hanya bila isinya masih nilai otomatis.
+  // Isian manual dan pengujian yang dibuka dari riwayat tidak disentuh.
+  function applyProfileName(namaLama, namaBaru) {
+    const h = state.header;
+    if (h.dariRiwayat || (h.dikerjakan !== DEFAULT_PETUGAS && h.dikerjakan !== namaLama)) return;
+    h.dikerjakan = namaBaru || DEFAULT_PETUGAS;
+    populateHeader();
+    saveDraft();
+    if (state.page === 'result') renderResult();
+  }
+
+  function bindProfile() {
+    const photoInput = document.getElementById('profile-photo-input');
+    document.getElementById('btn-profile').addEventListener('click', openProfile);
+    document.getElementById('btn-profile-cancel').addEventListener('click', closeProfile);
+    document.getElementById('profile-modal').addEventListener('click', (e) => {
+      if (e.target.id === 'profile-modal') closeProfile();
+    });
+    document.getElementById('btn-photo-pick').addEventListener('click', () => photoInput.click());
+    document.getElementById('btn-photo-remove').addEventListener('click', () => {
+      draftPhoto = '';
+      renderPhotoPreview();
+    });
+    document.getElementById('p-nama').addEventListener('input', renderPhotoPreview);
+    photoInput.addEventListener('change', async () => {
+      const file = photoInput.files[0];
+      photoInput.value = '';
+      if (!file) return;
+      try {
+        draftPhoto = await shrinkPhoto(file);
+        renderPhotoPreview();
+      } catch (e) {
+        toast('Foto tidak bisa dibaca. Gunakan JPG atau PNG.', 'danger');
+      }
+    });
+    document.getElementById('profile-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const namaLama = loadProfile().nama;
+      const p = { foto: draftPhoto };
+      PROFILE_FIELDS.forEach(k => { p[k] = document.getElementById('p-' + k).value.trim(); });
+      try {
+        localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(p));
+      } catch (err) {
+        toast('Profil gagal disimpan: penyimpanan perangkat penuh', 'danger');
+        return;
+      }
+      renderProfile();
+      applyProfileName(namaLama, p.nama);
+      closeProfile();
+      toast('Profil tersimpan', 'success');
+    });
+    renderProfile();
   }
 
   /* ================== PWA INSTALL ================== */
@@ -2187,14 +2893,26 @@
 
     // Bind nav
     document.querySelectorAll('.nav-item').forEach(btn => {
-      btn.addEventListener('click', () => navigateTo(btn.dataset.page));
+      btn.addEventListener('click', () => navigateTo(btn.dataset.page, btn.dataset.page === 'result' ? 'dashboard' : null));
     });
 
+    history.replaceState(navSnapshot(), '');
+    window.addEventListener('popstate', onBack);
+
     // Bind buttons
+    document.getElementById('btn-home').addEventListener('click', () => navigateTo('new'));
     document.getElementById('btn-add-row').addEventListener('click', addRow);
     document.getElementById('btn-reset').addEventListener('click', resetForm);
-    document.getElementById('btn-load-sample').addEventListener('click', loadSample);
-    document.getElementById('btn-view-result').addEventListener('click', () => navigateTo('result'));
+    document.getElementById('btn-load-sample').addEventListener('click', () => guardForm(loadSample));
+    const backupInput = document.getElementById('backup-input');
+    document.getElementById('btn-backup-export').addEventListener('click', exportBackup);
+    document.getElementById('btn-backup-import').addEventListener('click', () => backupInput.click());
+    backupInput.addEventListener('change', () => {
+      const file = backupInput.files[0];
+      backupInput.value = '';
+      if (file) importBackup(file);
+    });
+    document.getElementById('btn-view-result').addEventListener('click', viewCurrentResult);
     document.getElementById('btn-save-settings').addEventListener('click', saveSettingsFromForm);
     document.getElementById('btn-clear-history').addEventListener('click', clearAllHistory);
 
@@ -2233,6 +2951,8 @@
     // v1.4: Compliance report button
     const btnRep = document.getElementById('btn-compliance-report');
     if (btnRep) btnRep.addEventListener('click', generateComplianceReport);
+
+    bindProfile();
 
     // Bind header form
     bindHeaderForm();
@@ -2283,6 +3003,8 @@
     let isLoading = false;
     let filterState = { metode: 'all', status: 'all', period: 'all' };
     let onboardDismissed = false;
+    let myLocation = null;
+    let shownPoints = 0; // jumlah titik saat peta terakhir diarahkan
 
     /* ---------- Lazy loader ---------- */
     function loadScript(src) {
@@ -2290,7 +3012,8 @@
         if (document.querySelector('script[src="' + src + '"]')) return resolve();
         const s = document.createElement('script');
         s.src = src; s.async = true;
-        s.onload = resolve; s.onerror = () => reject(new Error('Failed: ' + src));
+        // Tag yang gagal dibuang, supaya percobaan berikutnya benar-benar memuat ulang
+        s.onload = resolve; s.onerror = () => { s.remove(); reject(new Error('tidak ada koneksi internet')); };
         document.head.appendChild(s);
       });
     }
@@ -2299,7 +3022,7 @@
         if (document.querySelector('link[href="' + href + '"]')) return resolve();
         const l = document.createElement('link');
         l.rel = 'stylesheet'; l.href = href;
-        l.onload = resolve; l.onerror = resolve; // don't fail on CSS
+        l.onload = resolve; l.onerror = () => { l.remove(); resolve(); }; // don't fail on CSS
         document.head.appendChild(l);
       });
     }
@@ -2433,7 +3156,11 @@
             const x = parseFloat(props[10] && props[10][0]);
             const y = parseFloat(props[20] && props[20][0]);
             let txt = props[1] ? props[1][0] : '';
-            if (type === 'MTEXT') txt = txt.replace(/\\[A-Za-z]+;?/g, '').replace(/[{}]/g, '');
+            if (type === 'MTEXT') {
+              // Buang kode format: \P = baris baru, \fArial|b0; \H2.5x; \L dan sejenisnya
+              txt = txt.replace(/\\P/g, ' ').replace(/\\[ACFHQTWacfhpqtw][^;\\{}]*;/g, '')
+                .replace(/\\[A-Za-z]/g, '').replace(/[{}]/g, '').trim();
+            }
             if (!isNaN(x) && !isNaN(y) && txt) {
               result.texts.push({ x, y, text: txt, layer });
             }
@@ -2442,6 +3169,7 @@
 
           if (type === 'POLYLINE') {
             // Collect following VERTEX entities until SEQEND
+            const closed = props[70] ? (parseInt(props[70][0]) & 1) === 1 : false;
             const pts = [];
             let k = j;
             while (k < pairs.length) {
@@ -2461,6 +3189,7 @@
               k++;
             }
             if (pts.length >= 2) {
+              if (closed) pts.push({ ...pts[0] });
               result.polylines.push({ pts, layer, z: pts[0].z || 0 });
             }
             i = k; continue;
@@ -2470,6 +3199,15 @@
         }
         i++;
       }
+
+      // Hanya geometri di dalam UTM Zone 48S yang bisa digambar di tempat yang benar
+      const ok = (x, y) => inCoordRange(x, 'easting') && inCoordRange(y, 'northing');
+      const before = result.polylines.length + result.lines.length + result.texts.length;
+      result.polylines = result.polylines.filter(p => p.pts.every(pt => ok(pt.x, pt.y)));
+      result.lines = result.lines.filter(l => ok(l.x1, l.y1) && ok(l.x2, l.y2));
+      result.texts = result.texts.filter(t => ok(t.x, t.y));
+      result.found = before;
+      result.skipped = before - result.polylines.length - result.lines.length - result.texts.length;
 
       // Compute bounds
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -2570,13 +3308,21 @@
         return [h.header.coords.lat, h.header.coords.lng];
       }
       // Fallback: derive from UTM easting/northing
-      const e = parseFloat(h.header.easting);
-      const n = parseFloat(h.header.northing);
-      if (!isNaN(e) && !isNaN(n) && e > 0 && n > 0) {
-        const isSouth = n > 1000000; // UTM southern hemisphere Y is large
-        try { return utmToLatLng(e, n, 48, isSouth); } catch (_) { return null; }
-      }
-      return null;
+      const e = parseCoord(h.header.easting, 'easting');
+      const n = parseCoord(h.header.northing, 'northing');
+      return (e !== null && n !== null) ? utmToLatLng(e, n, 48, true) : null;
+    }
+
+    // Riwayat hanya menyimpan input mentah, jadi hasilnya dihitung ulang
+    // dengan acuan saat disimpan (sama seperti getEnrichedHistory)
+    function getSummary(h) {
+      const settings = h.settings || state.settings;
+      const result = computeAll(migrateRows(h.rows), h.header);
+      return {
+        compliant: evalCompliance(result, settings).sesuai,
+        cbrAvg: result.avgCBR,
+        target: settings.acuanAvg
+      };
     }
 
     function renderMarkers() {
@@ -2592,7 +3338,8 @@
         const latLng = getLatLngFromHeader(h);
         if (!latLng) return;
         const isAstm = h.header.metode === 'astm';
-        const compliant = h.summary && h.summary.compliant === true;
+        const sum = getSummary(h);
+        const compliant = sum.compliant;
         const shapeCls = isAstm ? 'square' : 'circle';
         const okCls = compliant ? 'ok' : 'no';
         if (compliant) ok++; else no++;
@@ -2603,24 +3350,23 @@
         </div>`;
         const icon = L.divIcon({ html, className: '', iconSize: [60, 50], iconAnchor: [30, 25] });
         const m = L.marker(latLng, { icon });
-        const popup = buildPopup(h, idx + 1);
+        const popup = buildPopup(h, idx + 1, sum);
         m.bindPopup(popup, { className: 'cbr-popup-wrap', maxWidth: 260 });
         markersLayer.addLayer(m);
       });
       updateStats(filtered.length, ok, no);
     }
 
-    function buildPopup(h, num) {
-      const sum = h.summary || {};
+    function buildPopup(h, num, sum) {
       const metodeLbl = h.header.metode === 'astm' ? 'ASTM D6951' : 'SE Menteri PU';
-      const compliant = sum.compliant === true;
+      const compliant = sum.compliant;
       const cbrAvg = sum.cbrAvg != null ? sum.cbrAvg.toFixed(2) : '—';
-      const target = h.header.targetCBR || '—';
+      const target = sum.target.toFixed(2);
       return `<div class="cbr-popup">
         <div class="cbr-popup-title">#${num} · ${escapeHtml(h.header.lokasi || 'Titik Uji')}</div>
         <div class="cbr-popup-row"><span>Metode</span><strong>${metodeLbl}</strong></div>
-        <div class="cbr-popup-row"><span>CBR Avg</span><strong>${cbrAvg}%</strong></div>
-        <div class="cbr-popup-row"><span>Target</span><strong>${target}%</strong></div>
+        <div class="cbr-popup-row"><span>CBR Rata-Rata</span><strong>${cbrAvg}%</strong></div>
+        <div class="cbr-popup-row"><span>Acuan</span><strong>${target}%</strong></div>
         <div class="cbr-popup-row"><span>Tanggal</span><strong>${(h.header.tanggal || '').substring(0, 10)}</strong></div>
         <span class="cbr-popup-badge ${compliant ? 'ok' : 'no'}">${compliant ? '✓ SESUAI' : '✗ TIDAK SESUAI'}</span>
         <button class="cbr-popup-btn" onclick="window.__openHistoryDetail && window.__openHistoryDetail('${h.id}')">Buka Detail →</button>
@@ -2629,13 +3375,12 @@
 
     function matchesFilter(h) {
       if (filterState.metode !== 'all' && h.header.metode !== filterState.metode) return false;
-      if (filterState.status === 'sesuai' && !(h.summary && h.summary.compliant)) return false;
-      if (filterState.status === 'tidak' && (h.summary && h.summary.compliant)) return false;
+      if (filterState.status === 'sesuai' && !getSummary(h).compliant) return false;
+      if (filterState.status === 'tidak' && getSummary(h).compliant) return false;
       if (filterState.period !== 'all') {
-        const days = parseInt(filterState.period);
-        const d = new Date(h.header.tanggal);
-        const cutoff = new Date(Date.now() - days * 86400000);
-        if (d < cutoff) return false;
+        const { start, end } = presetRange(parseInt(filterState.period));
+        const d = h.header.tanggal || '';
+        if (d < start || d > end) return false;
       }
       return true;
     }
@@ -2669,27 +3414,29 @@
       try {
         const text = await file.text();
         const parsed = parseDXF(text);
-        if (!parsed.bounds) throw new Error('Tidak ada geometri yang bisa dibaca');
-        const inferredSouth = parsed.bounds.minY > 1000000; // UTM southern hemisphere Y
+        if (!parsed.found) throw new Error('tidak ada geometri yang bisa dibaca');
+        if (!parsed.bounds) throw new Error('koordinatnya bukan UTM Zone 48S (meter)');
         // Project to LatLng
         const latlngBounds = projectBounds(parsed);
         const id = 'ov_' + Date.now();
         const color = COLOR_PALETTE[overlays.length % COLOR_PALETTE.length];
         const overlayObj = {
           id, name: file.name, size: file.size, color, opacity: 0.8, visible: true,
-          data: parsed, bounds: latlngBounds, zone: 48, isSouth: inferredSouth,
+          data: parsed, bounds: latlngBounds, zone: 48, isSouth: true,
           createdAt: Date.now()
         };
         overlays.push(overlayObj);
-        await dbSave(sanitizeForDB(overlayObj));
         drawOverlay(overlayObj);
+        const stored = await dbSave(sanitizeForDB(overlayObj)).then(() => true, () => false);
         renderLayersList();
         updateFabBadge();
         updateOverlayChip();
         hideOnboarding();
         // Auto-zoom to extent
         map.fitBounds(latlngBounds, { padding: [40, 40] });
-        toast(`${file.name} berhasil ditambahkan`, 'success');
+        if (!stored) toast('Overlay tampil, tetapi GAGAL disimpan: penyimpanan penuh. Overlay hilang saat aplikasi ditutup.', 'danger', 6000);
+        else if (parsed.skipped) toast(`${file.name} ditambahkan. ${parsed.skipped} objek di luar UTM Zone 48S dilewati.`, 'info', 5000);
+        else toast(`${file.name} berhasil ditambahkan`, 'success');
       } catch (err) {
         console.error('DXF parse error:', err);
         toast('Gagal memproses DXF: ' + err.message, 'danger');
@@ -2705,6 +3452,7 @@
         polylines: d.polylines,
         lines: d.lines,
         texts: d.texts,
+        textEdits: d.textEdits,
         layers: Array.from(d.layers),
         bounds: d.bounds,
         stats: d.stats
@@ -2714,9 +3462,8 @@
 
     function projectBounds(parsed) {
       const bb = parsed.bounds;
-      const isSouth = bb.minY > 1000000;
-      const sw = utmToLatLng(bb.minX, bb.minY, 48, isSouth);
-      const ne = utmToLatLng(bb.maxX, bb.maxY, 48, isSouth);
+      const sw = utmToLatLng(bb.minX, bb.minY, 48, true);
+      const ne = utmToLatLng(bb.maxX, bb.maxY, 48, true);
       return [sw, ne];
     }
 
@@ -2844,7 +3591,7 @@
       const count = document.getElementById('layers-count');
       count.textContent = `(${overlays.length} / ${MAX_OVERLAYS})`;
       if (overlays.length === 0) {
-        list.innerHTML = '<div class="overlay-empty">Belum ada overlay. Upload file DXF untuk mulai.</div>';
+        list.innerHTML = '<div class="overlay-empty">Belum ada overlay. Unggah file DXF untuk mulai.</div>';
         return;
       }
       list.innerHTML = overlays.map(ov => {
@@ -2861,7 +3608,7 @@
             <button class="overlay-toggle ${ov.visible ? 'on' : ''}" data-act="toggle" data-ov="${ov.id}"></button>
           </div>
           <div class="overlay-row">
-            <label>Opacity</label>
+            <label>Kepekatan</label>
             <input type="range" class="overlay-opacity" min="0.1" max="1" step="0.05" value="${ov.opacity}" data-ov="${ov.id}">
             <span class="overlay-pct">${Math.round(ov.opacity * 100)}%</span>
           </div>
@@ -2957,12 +3704,20 @@
         (pos) => {
           const { latitude, longitude } = pos.coords;
           map.setView([latitude, longitude], 17);
-          L.circleMarker([latitude, longitude], { radius: 8, color: '#60a5fa', fillColor: '#60a5fa', fillOpacity: 0.6, weight: 3 })
+          if (myLocation) map.removeLayer(myLocation);
+          myLocation = L.circleMarker([latitude, longitude], { radius: 8, color: '#60a5fa', fillColor: '#60a5fa', fillOpacity: 0.6, weight: 3 })
             .addTo(map).bindPopup('Lokasi saat ini').openPopup();
         },
-        (err) => toast('GPS error: ' + err.message, 'danger'),
+        (err) => toast(err.code === 1 ? 'Izin lokasi ditolak. Mohon aktifkan di pengaturan browser.' : 'Lokasi tidak ditemukan. Coba lagi di area terbuka.', 'danger', 4000),
         { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
       );
+    }
+
+    // Arahkan peta ke titik uji bila jumlah titiknya berubah sejak terakhir dibuka
+    function fitIfChanged() {
+      const n = loadHistory().filter(h => getLatLngFromHeader(h)).length;
+      if (n !== shownPoints || (!shownPoints && overlays.length && !isLoaded)) fitAll();
+      shownPoints = n;
     }
 
     function fitAll() {
@@ -3025,8 +3780,8 @@
 
       // Expose helper for popup button
       window.__openHistoryDetail = (id) => {
-        state.pendingHistoryOpen = id;
-        navigateTo('history');
+        const entry = loadHistory().find(h => h.id === id);
+        if (entry) navigateTo('result', entry);
       };
     }
 
@@ -3043,11 +3798,13 @@
     async function open() {
       if (isLoaded) {
         // Just refresh markers in case new history added
-        setTimeout(() => { if (map) { map.invalidateSize(); renderMarkers(); } }, 50);
+        setTimeout(() => { if (map) { map.invalidateSize(); renderMarkers(); fitIfChanged(); } }, 50);
         return;
       }
       if (isLoading) return;
       isLoading = true;
+      const loader = document.getElementById('peta-loader');
+      loader.innerHTML = '<div class="peta-loader-spin"></div><div class="peta-loader-text">Memuat peta...</div>';
       try {
         await ensureLeaflet();
         initMap();
@@ -3063,25 +3820,33 @@
         });
         updateFabBadge();
         updateOverlayChip();
+        renderLayersList();
         renderMarkers();
         showOnboardingIfNeeded();
 
         // Hide loader
-        document.getElementById('peta-loader').style.display = 'none';
+        loader.style.display = 'none';
+        map.invalidateSize();
+        fitIfChanged();
         isLoaded = true;
-
-        // Invalidate size (Leaflet needs it when container became visible)
-        setTimeout(() => map && map.invalidateSize(), 100);
       } catch (err) {
         console.error('Peta load error:', err);
-        document.getElementById('peta-loader').innerHTML = `<div style="color:var(--danger);text-align:center;padding:20px">Gagal memuat Leaflet.<br><br>Perlu koneksi internet untuk pertama kali.</div>`;
+        loader.innerHTML = '<div style="color:var(--danger);text-align:center;padding:20px">Peta gagal dimuat.<br><br>Peta perlu internet saat pertama kali dibuka.</div><button class="btn btn-secondary" id="peta-retry">Coba Lagi</button>';
+        document.getElementById('peta-retry').onclick = open;
         toast('Gagal memuat peta: ' + err.message, 'danger');
       } finally {
         isLoading = false;
       }
     }
 
-    return { open };
+    // true bila ada panel yang ditutup
+    function closeSheets() {
+      const opened = ['layers', 'filter'].filter(k => document.getElementById('peta-sheet-' + k).classList.contains('open'));
+      opened.forEach(closeSheet);
+      return opened.length > 0;
+    }
+
+    return { open, closeSheets };
   })();
 
   document.addEventListener('DOMContentLoaded', init);

@@ -2,29 +2,39 @@
 <html lang="id">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#0f1419" id="meta-theme-color">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="CBR-Mobile">
+<meta name="apple-mobile-web-app-title" content="CBR Mobile">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="description" content="CBR-Mobile - Aplikasi Perhitungan California Bearing Ratio dari Uji DCP untuk Geotechnical Engineering">
-<title>CBR-Mobile | PT PPA Geoteknik</title>
+<meta name="description" content="CBR Mobile - Aplikasi Perhitungan California Bearing Ratio dari Uji DCP untuk Geotechnical Engineering">
+<title>CBR Mobile | PT PPA Geoteknik</title>
 
 <link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="48x48" href="favicon-48.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
 
 <style>
+/* Open Sauce Sans (SIL OFL 1.1, lihat fonts/LICENSE.txt), disimpan lokal supaya jalan offline */
+@font-face { font-family: 'Open Sauce Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url(fonts/open-sauce-sans-latin-400-normal.woff2) format('woff2'); unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2212; }
+@font-face { font-family: 'Open Sauce Sans'; font-style: normal; font-weight: 500; font-display: swap; src: url(fonts/open-sauce-sans-latin-500-normal.woff2) format('woff2'); unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2212; }
+@font-face { font-family: 'Open Sauce Sans'; font-style: normal; font-weight: 600; font-display: swap; src: url(fonts/open-sauce-sans-latin-600-normal.woff2) format('woff2'); unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2212; }
+@font-face { font-family: 'Open Sauce Sans'; font-style: normal; font-weight: 700; font-display: swap; src: url(fonts/open-sauce-sans-latin-700-normal.woff2) format('woff2'); unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2212; }
+@font-face { font-family: 'Open Sauce Sans'; font-style: normal; font-weight: 800; font-display: swap; src: url(fonts/open-sauce-sans-latin-800-normal.woff2) format('woff2'); unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+300-301, U+303-304, U+308, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A, U+2044, U+20AC, U+2122, U+2212; }
+@font-face { font-family: 'Open Sauce Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url(fonts/open-sauce-sans-extra-400-normal.woff2) format('woff2'); unicode-range: U+100-107, U+10A-113, U+116-11B, U+11E-123, U+12A-12B, U+12E-130, U+136-13E, U+141-148, U+14C-14D, U+150-151, U+154-15B, U+15E-165, U+16A-16B, U+16E-17E, U+192, U+1FC-1FF, U+218-21B, U+237, U+2C7, U+2D8-2D9, U+2DB, U+2DD, U+302, U+306-307, U+30A-30C, U+30F, U+312, U+31B, U+326-328, U+337-338, U+394, U+3A9, U+3C0, U+1E80-1E85, U+1E9E, U+1EF2-1EF3, U+2015, U+2020-2021, U+2023, U+2030, U+2116, U+2202, U+2206, U+220F, U+2211, U+221A, U+221E, U+222B, U+2248, U+2260, U+2264-2265, U+25CA, U+F8FF, U+FB01-FB02; }
+@font-face { font-family: 'Open Sauce Sans'; font-style: normal; font-weight: 500; font-display: swap; src: url(fonts/open-sauce-sans-extra-500-normal.woff2) format('woff2'); unicode-range: U+100-107, U+10A-113, U+116-11B, U+11E-123, U+12A-12B, U+12E-130, U+136-13E, U+141-148, U+14C-14D, U+150-151, U+154-15B, U+15E-165, U+16A-16B, U+16E-17E, U+192, U+1FC-1FF, U+218-21B, U+237, U+2C7, U+2D8-2D9, U+2DB, U+2DD, U+302, U+306-307, U+30A-30C, U+30F, U+312, U+31B, U+326-328, U+337-338, U+394, U+3A9, U+3C0, U+1E80-1E85, U+1E9E, U+1EF2-1EF3, U+2015, U+2020-2021, U+2023, U+2030, U+2116, U+2202, U+2206, U+220F, U+2211, U+221A, U+221E, U+222B, U+2248, U+2260, U+2264-2265, U+25CA, U+F8FF, U+FB01-FB02; }
+@font-face { font-family: 'Open Sauce Sans'; font-style: normal; font-weight: 600; font-display: swap; src: url(fonts/open-sauce-sans-extra-600-normal.woff2) format('woff2'); unicode-range: U+100-107, U+10A-113, U+116-11B, U+11E-123, U+12A-12B, U+12E-130, U+136-13E, U+141-148, U+14C-14D, U+150-151, U+154-15B, U+15E-165, U+16A-16B, U+16E-17E, U+192, U+1FC-1FF, U+218-21B, U+237, U+2C7, U+2D8-2D9, U+2DB, U+2DD, U+302, U+306-307, U+30A-30C, U+30F, U+312, U+31B, U+326-328, U+337-338, U+394, U+3A9, U+3C0, U+1E80-1E85, U+1E9E, U+1EF2-1EF3, U+2015, U+2020-2021, U+2023, U+2030, U+2116, U+2202, U+2206, U+220F, U+2211, U+221A, U+221E, U+222B, U+2248, U+2260, U+2264-2265, U+25CA, U+F8FF, U+FB01-FB02; }
+@font-face { font-family: 'Open Sauce Sans'; font-style: normal; font-weight: 700; font-display: swap; src: url(fonts/open-sauce-sans-extra-700-normal.woff2) format('woff2'); unicode-range: U+100-107, U+10A-113, U+116-11B, U+11E-123, U+12A-12B, U+12E-130, U+136-13E, U+141-148, U+14C-14D, U+150-151, U+154-15B, U+15E-165, U+16A-16B, U+16E-17E, U+192, U+1FC-1FF, U+218-21B, U+237, U+2C7, U+2D8-2D9, U+2DB, U+2DD, U+302, U+306-307, U+30A-30C, U+30F, U+312, U+31B, U+326-328, U+337-338, U+394, U+3A9, U+3C0, U+1E80-1E85, U+1E9E, U+1EF2-1EF3, U+2015, U+2020-2021, U+2023, U+2030, U+2116, U+2202, U+2206, U+220F, U+2211, U+221A, U+221E, U+222B, U+2248, U+2260, U+2264-2265, U+25CA, U+F8FF, U+FB01-FB02; }
+@font-face { font-family: 'Open Sauce Sans'; font-style: normal; font-weight: 800; font-display: swap; src: url(fonts/open-sauce-sans-extra-800-normal.woff2) format('woff2'); unicode-range: U+100-107, U+10A-113, U+116-11B, U+11E-123, U+12A-12B, U+12E-130, U+136-13E, U+141-148, U+14C-14D, U+150-151, U+154-15B, U+15E-165, U+16A-16B, U+16E-17E, U+192, U+1FC-1FF, U+218-21B, U+237, U+2C7, U+2D8-2D9, U+2DB, U+2DD, U+302, U+306-307, U+30A-30C, U+30F, U+312, U+31B, U+326-328, U+337-338, U+394, U+3A9, U+3C0, U+1E80-1E85, U+1E9E, U+1EF2-1EF3, U+2015, U+2020-2021, U+2023, U+2030, U+2116, U+2202, U+2206, U+220F, U+2211, U+221A, U+221E, U+222B, U+2248, U+2260, U+2264-2265, U+25CA, U+F8FF, U+FB01-FB02; }
+
 :root,
 :root[data-theme="dark"] {
   --bg: #0a0e16;
@@ -35,7 +45,8 @@
   --border-hi: #3d4866;
   --text: #f0f2f7;
   --text-mute: #9ba3b8;
-  --text-dim: #6b7388;
+  --text-dim: #8a93a8;
+  --accent-text: #f39200; /* oranye untuk teks */
   --accent: #e94025;
   --accent-2: #f39200;
   --accent-3: #c9956b;
@@ -46,6 +57,8 @@
   --bukit-red: #e30613;
   --bukit-yellow: #fdc113;
   --safe-top: env(safe-area-inset-top, 0px);
+  --font: 'Open Sauce Sans', system-ui, sans-serif;
+  --logo-grad: linear-gradient(135deg, #ff8f2b, #f65c1b);
   --safe-bot: env(safe-area-inset-bottom, 0px);
   --grad-1: linear-gradient(135deg, #e94025 0%, #f39200 100%);
   --grad-card: linear-gradient(180deg, rgba(255,255,255,0.03) 0%, rgba(255,255,255,0) 100%);
@@ -67,12 +80,13 @@
   --border-hi: #c8ccd6;
   --text: #141828;
   --text-mute: #5a6478;
-  --text-dim: #8a93a6;
+  --text-dim: #667085;
+  --accent-text: #b45309;
   --accent: #e94025;
   --accent-2: #f39200;
   --accent-3: #c9956b;
   --success: #16a34a;
-  --warn: #d97706;
+  --warn: #b45309;
   --danger: #dc2626;
   --info: #2563eb;
   --bukit-red: #e30613;
@@ -89,9 +103,11 @@
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, button, input, select, textarea { font-family: var(--font); font-variant-numeric: tabular-nums; }
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 body {
-  font-family: 'DM Sans', system-ui, sans-serif;
+  touch-action: manipulation;
+  font-family: var(--font);
   background: var(--bg);
   color: var(--text);
   font-size: 15px;
@@ -127,44 +143,25 @@ body {
   display: flex;
   align-items: center;
   gap: 12px;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  cursor: pointer;
 }
 .topbar-logo {
   width: 38px;
   height: 38px;
-  background: var(--grad-1);
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  position: relative;
+  background: var(--logo-grad);
+  border-radius: 20%;
   overflow: hidden;
 }
-.topbar-logo::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.3) 0%, transparent 50%);
-}
-.topbar-logo svg {
-  width: 22px;
-  height: 22px;
-  position: relative;
-  z-index: 1;
-}
+.topbar-logo svg, .about-logo svg { display: block; width: 100%; height: 100%; }
 .topbar-title {
-  font-family: 'Bricolage Grotesque', sans-serif;
+  font-family: var(--font);
   font-weight: 700;
   font-size: 17px;
   letter-spacing: -0.01em;
   line-height: 1;
-}
-.topbar-sub {
-  font-size: 10px;
-  color: var(--text-mute);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  margin-top: 3px;
-  font-weight: 500;
 }
 .topbar-action {
   width: 40px;
@@ -181,6 +178,49 @@ body {
 }
 .topbar-action:active { transform: scale(0.92); background: var(--bg-card-2); }
 .topbar-action svg { width: 20px; height: 20px; }
+.topbar-brand, .topbar-action { flex-shrink: 0; }
+
+/* Profil pengguna */
+.profile-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-left: auto;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  text-align: right;
+  cursor: pointer;
+}
+.profile-info { min-width: 0; }
+.profile-info > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-info > div:empty { display: none; }
+.profile-name { font-size: 12px; font-weight: 700; line-height: 14px; }
+.profile-sub { font-size: 10px; font-weight: 500; line-height: 12px; color: var(--text-mute); }
+.avatar {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-card-2);
+  border: 1px solid var(--border-hi);
+  color: var(--text-mute);
+  font-size: 13px;
+  font-weight: 700;
+}
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
+.avatar svg { width: 55%; height: 55%; }
+.avatar.large { width: 72px; height: 72px; font-size: 24px; }
+.profile-photo { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.profile-photo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.profile-photo-actions .btn { padding: 9px 14px; font-size: 12px; }
+#profile-modal .modal { max-height: 92vh; max-height: 92dvh; overflow-y: auto; }
+#profile-modal .modal-actions { margin-top: 18px; }
 
 /* ================== MAIN CONTENT ================== */
 .main {
@@ -200,11 +240,11 @@ body {
 
 /* ================== HERO ================== */
 .hero {
+  /* Gradasi logo, sedikit digelapkan supaya teks putih tetap terbaca */
   background:
-    radial-gradient(circle at 100% 0%, rgba(233,64,37,0.10) 0%, transparent 50%),
-    radial-gradient(circle at 0% 100%, rgba(243,146,0,0.07) 0%, transparent 50%),
-    var(--bg-card);
-  border: 1px solid var(--border);
+    linear-gradient(rgba(0,0,0,0.1), rgba(0,0,0,0.1)),
+    linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 150%);
+  color: white;
   border-radius: 18px;
   padding: 18px 18px 16px;
   margin-bottom: 18px;
@@ -219,7 +259,7 @@ body {
   right: -40px;
   width: 140px;
   height: 140px;
-  background: radial-gradient(circle, rgba(233,64,37,0.08) 0%, transparent 60%);
+  background: radial-gradient(circle, rgba(255,255,255,0.18) 0%, transparent 60%);
   pointer-events: none;
 }
 .hero-eyebrow {
@@ -227,12 +267,11 @@ body {
   font-weight: 600;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--accent-2);
   margin-bottom: 8px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font);
 }
 .hero-title {
-  font-family: 'Bricolage Grotesque', sans-serif;
+  font-family: var(--font);
   font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -241,7 +280,7 @@ body {
 }
 .hero-desc {
   font-size: 13px;
-  color: var(--text-mute);
+  font-weight: 500;
   line-height: 1.5;
 }
 
@@ -257,15 +296,15 @@ body {
   padding: 0 4px;
 }
 .section-title {
-  font-family: 'Bricolage Grotesque', sans-serif;
+  font-family: var(--font);
   font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 .section-num {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font);
   font-size: 11px;
-  color: var(--accent-2);
+  color: var(--accent-text);
   font-weight: 500;
   letter-spacing: 0.05em;
 }
@@ -325,7 +364,7 @@ body {
   border-color: var(--accent);
   background: var(--bg-card-2);
 }
-.field-input.mono { font-family: 'JetBrains Mono', monospace; }
+.field-input.mono { font-family: var(--font); }
 .field-hint {
   font-size: 11px;
   color: var(--text-dim);
@@ -346,7 +385,7 @@ body {
   gap: 4px;
   padding: 10px 8px;
   background: var(--bg-card-2);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font);
   font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -368,7 +407,7 @@ body {
 .dcp-row.initial { background: rgba(243,146,0,0.06); }
 .dcp-rownum {
   text-align: center;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font);
   font-size: 11px;
   color: var(--text-dim);
   font-weight: 600;
@@ -379,7 +418,7 @@ body {
   border-radius: 7px;
   padding: 7px 8px;
   color: var(--text);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font);
   font-size: 13px;
   width: 100%;
   text-align: center;
@@ -398,7 +437,7 @@ body {
 }
 .dcp-calc {
   text-align: center;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font);
   font-size: 12px;
   color: var(--text-mute);
   font-weight: 500;
@@ -434,7 +473,7 @@ body {
   background: transparent;
   border: 1.5px dashed var(--border-hi);
   border-radius: 10px;
-  color: var(--accent-2);
+  color: var(--accent-text);
   font-family: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -468,7 +507,7 @@ body {
   margin-bottom: 4px;
 }
 .dcp-summary-val {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font);
   font-size: 16px;
   font-weight: 700;
   color: var(--text);
@@ -581,7 +620,7 @@ body {
   margin-bottom: 2px;
 }
 .status-text-main {
-  font-family: 'Bricolage Grotesque', sans-serif;
+  font-family: var(--font);
   font-size: 16px;
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -610,7 +649,7 @@ body {
   text-transform: uppercase;
 }
 .metric-val {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font);
   font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -631,7 +670,7 @@ body {
 }
 .info-row:last-child { border-bottom: none; }
 .info-key { color: var(--text-mute); font-weight: 500; }
-.info-val { color: var(--text); font-weight: 600; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; }
+.info-val { color: var(--text); font-weight: 600; font-family: var(--font); font-size: 12.5px; }
 
 /* Chart container */
 .chart-wrap {
@@ -642,7 +681,7 @@ body {
   margin-bottom: 12px;
 }
 .chart-title {
-  font-family: 'Bricolage Grotesque', sans-serif;
+  font-family: var(--font);
   font-size: 13px;
   font-weight: 600;
   text-align: center;
@@ -655,7 +694,7 @@ body {
 .result-table {
   width: 100%;
   border-collapse: collapse;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font);
   font-size: 11px;
 }
 .result-table-wrap {
@@ -712,7 +751,7 @@ body {
   gap: 10px;
 }
 .history-item-title {
-  font-family: 'Bricolage Grotesque', sans-serif;
+  font-family: var(--font);
   font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -724,7 +763,7 @@ body {
 .history-item-date {
   font-size: 11px;
   color: var(--text-mute);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font);
   margin-top: 2px;
 }
 .history-status {
@@ -755,7 +794,7 @@ body {
   font-weight: 600;
 }
 .history-meta-val {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font);
   font-size: 13px;
   color: var(--text);
   font-weight: 600;
@@ -780,7 +819,7 @@ body {
 }
 .empty-state-icon svg { width: 28px; height: 28px; }
 .empty-state-title {
-  font-family: 'Bricolage Grotesque', sans-serif;
+  font-family: var(--font);
   font-size: 16px;
   font-weight: 700;
   color: var(--text);
@@ -825,7 +864,7 @@ body {
   border-radius: 8px;
   padding: 8px 12px;
   color: var(--text);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font);
   font-size: 14px;
   font-weight: 600;
   width: 90px;
@@ -955,7 +994,7 @@ body {
   margin: -12px auto 16px;
 }
 .modal-title {
-  font-family: 'Bricolage Grotesque', sans-serif;
+  font-family: var(--font);
   font-size: 18px;
   font-weight: 700;
   margin-bottom: 8px;
@@ -995,7 +1034,7 @@ body {
   background: var(--bg-card-2);
   color: var(--text-mute);
 }
-.tag.accent { background: rgba(243,146,0,0.15); color: var(--accent-2); }
+.tag.accent { background: rgba(243,146,0,0.15); color: var(--accent-text); }
 .tag.success { background: rgba(74,222,128,0.15); color: var(--success); }
 .tag.danger { background: rgba(239,68,68,0.15); color: var(--danger); }
 
@@ -1008,23 +1047,22 @@ body {
   width: 64px;
   height: 64px;
   margin: 0 auto 12px;
-  background: var(--grad-1);
-  border-radius: 16px;
+  background: var(--logo-grad);
+  border-radius: 20%;
   display: flex;
   align-items: center;
   justify-content: center;
   box-shadow: 0 8px 24px rgba(233,64,37,0.3);
 }
-.about-logo svg { width: 36px; height: 36px; }
 .about-name {
-  font-family: 'Bricolage Grotesque', sans-serif;
+  font-family: var(--font);
   font-size: 22px;
   font-weight: 800;
   letter-spacing: -0.02em;
   margin-bottom: 4px;
 }
 .about-ver {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font);
   font-size: 11px;
   color: var(--text-mute);
   margin-bottom: 12px;
@@ -1038,28 +1076,15 @@ body {
 }
 .about-partners {
   display: flex;
-  align-items: stretch;
   justify-content: center;
-  gap: 18px;
   margin-top: 22px;
   padding-top: 18px;
   border-top: 1px solid var(--border);
 }
-.partner-block {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  max-width: 140px;
-}
-.partner-label {
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--text-dim);
-  font-family: 'JetBrains Mono', monospace;
+.about-copyright {
+  margin-top: 12px;
+  font-size: 11px;
+  color: var(--text-mute);
 }
 .partner-logo {
   display: block;
@@ -1067,21 +1092,11 @@ body {
   max-width: 100%;
   filter: drop-shadow(0 2px 4px rgba(0,0,0,0.2));
 }
-.partner-logo-ba {
-  width: 110px;
-  background: rgba(255,255,255,0.92);
-  padding: 6px 8px;
-  border-radius: 6px;
-}
 .partner-logo-ppa {
-  width: 42px;
+  width: 220px;
   background: rgba(255,255,255,0.92);
   padding: 6px;
   border-radius: 6px;
-}
-.partner-divider {
-  width: 1px;
-  background: var(--border);
 }
 
 /* Loading spinner */
@@ -1144,7 +1159,7 @@ body {
   border: 1px solid var(--border);
   border-radius: 8px;
   margin-top: 6px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font);
 }
 .gps-accuracy-info svg { width: 12px; height: 12px; color: var(--success); flex-shrink: 0; }
 .gps-accuracy-info.warn svg { color: var(--warn); }
@@ -1219,7 +1234,7 @@ body {
   margin-bottom: 3px;
 }
 .filter-stat-val {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font);
   font-size: 15px;
   font-weight: 700;
   color: var(--text);
@@ -1242,14 +1257,47 @@ body {
   color: white;
 }
 
+/* Isian yang perlu diperiksa */
+.dcp-input.error, .field-input.error, .setting-input.error { border-color: var(--danger); }
+.issue-text.warn { color: var(--warn); }
+.issue-text { font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--danger); }
+.status-reason { font-size: 12px; line-height: 1.5; color: var(--text-mute); margin-top: 4px; }
+
+/* Dashboard hasil */
+.filter-row .field, .filter-row .field-input { min-width: 0; }
+.dash-presets { margin-bottom: 8px; }
+.dash-presets .history-filter-chip { border: none; padding: 8px 14px; cursor: pointer; }
+.dash-range { margin-bottom: 0; }
+.dash-current { margin-bottom: 14px; }
+.dash-back { padding: 8px 14px; margin-bottom: 12px; font-size: 13px; }
+.dash-tiles { gap: 1px; border: 1px solid var(--border); margin-bottom: 8px; }
+.dash-tiles .filter-stat { padding: 14px 6px; }
+.dash-tiles .filter-stat-label { letter-spacing: 0.03em; color: var(--text-mute); }
+.dash-tiles .filter-stat-val { font-size: 18px; }
+
+/* Ponsel: kolom hasil dipersempit supaya kolom isian muat 4 digit */
+@media (max-width: 480px) {
+  .dcp-thead, .dcp-row {
+    grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1.25fr) 46px 50px 50px 28px;
+  }
+  .dcp-input { padding: 9px 3px; }
+  .dcp-calc { padding: 9px 1px; }
+  .dcp-thead { letter-spacing: 0; }
+  .dcp-summary { padding: 12px 6px; gap: 4px; }
+  .dcp-summary-label { letter-spacing: 0.02em; }
+  .dcp-summary-val { white-space: nowrap; }
+  #sum-dcp, #sum-cbr { font-size: 15px; }
+}
+
 /* Mobile adjustments for very small screens */
 @media (max-width: 360px) {
   .dcp-thead, .dcp-row {
-    grid-template-columns: 24px 1fr 1fr 56px 56px 56px 28px;
+    grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1.25fr) 42px 44px 44px 24px;
     gap: 3px;
     padding: 5px 6px;
   }
-  .dcp-input, .dcp-calc { font-size: 11px; padding: 6px 4px; }
+  .dcp-input, .dcp-calc { font-size: 11px; }
+  .dcp-row-del { width: 24px; }
   .topbar-title { font-size: 15px; }
   .hero-title { font-size: 19px; }
 }
@@ -1258,13 +1306,15 @@ body {
 .hidden { display: none !important; }
 
 /* ================== PETA (v1.6) ================== */
-#page-peta { padding: 0 !important; height: calc(100vh - 68px - var(--safe-top) - var(--safe-bot) - 60px); position: relative; display: none; }
+/* Mengisi ruang di antara topbar dan bottomnav (tinggi 70px). overflow + isolation
+   menahan panel Filter/Overlay yang tertutup supaya tidak menutupi bottomnav. */
+#page-peta { padding: 0 !important; position: absolute; top: 0; left: 0; right: 0; bottom: calc(70px + var(--safe-bot)); overflow: hidden; isolation: isolate; display: none; }
 #page-peta.active { display: block !important; }
 .peta-wrap { position: absolute; inset: 0; overflow: hidden; background: var(--bg-elev); }
 #peta-map { position: absolute; inset: 0; background: #1b2838; z-index: 1; }
 
 /* Leaflet overrides */
-.leaflet-container { background: #1b2838 !important; font-family: 'DM Sans', sans-serif; }
+.leaflet-container { background: #1b2838 !important; font-family: var(--font); }
 .leaflet-control-attribution { background: rgba(0,0,0,0.5) !important; color: rgba(255,255,255,0.7) !important; font-size: 9px !important; padding: 2px 6px !important; }
 .leaflet-control-attribution a { color: rgba(255,255,255,0.9) !important; }
 .leaflet-popup-content-wrapper { background: var(--bg-card) !important; color: var(--text) !important; border-radius: 12px !important; border: 1px solid var(--border); box-shadow: var(--shadow-pop) !important; }
@@ -1275,7 +1325,7 @@ body {
 .peta-stats { position: absolute; top: 12px; left: 12px; background: rgba(15,22,38,0.92); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--border); border-radius: 12px; padding: 7px 11px; display: flex; gap: 12px; z-index: 400; }
 [data-theme="light"] .peta-stats { background: rgba(255,255,255,0.92); }
 .peta-stat { display: flex; flex-direction: column; gap: 1px; }
-.peta-stat-num { font-size: 14px; font-weight: 800; color: var(--text); font-family: 'JetBrains Mono', monospace; line-height: 1; }
+.peta-stat-num { font-size: 14px; font-weight: 800; color: var(--text); font-family: var(--font); line-height: 1; }
 .peta-stat-num.ok { color: var(--success); }
 .peta-stat-num.no { color: var(--danger); }
 .peta-stat-lbl { font-size: 8px; color: var(--text-mute); letter-spacing: 1.2px; text-transform: uppercase; font-weight: 600; }
@@ -1294,7 +1344,7 @@ body {
 .peta-fab.filter { top: 110px; right: 12px; }
 .peta-fab.layers { top: 158px; right: 12px; }
 .peta-fab.fit { top: 206px; right: 12px; }
-.peta-fab .fab-badge { position: absolute; top: -5px; right: -5px; background: var(--warn); color: #141828; font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 10px; min-width: 16px; text-align: center; border: 2px solid var(--bg); }
+.peta-fab .fab-badge { position: absolute; top: -5px; right: -5px; background: #fbbf24; color: #141828; font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 10px; min-width: 16px; text-align: center; border: 2px solid var(--bg); }
 
 /* Onboarding card */
 .peta-onboard { position: absolute; left: 20px; right: 20px; top: 50%; transform: translateY(-50%); background: linear-gradient(145deg, rgba(243,146,0,0.95), rgba(233,64,37,0.95)); border: 2px solid rgba(255,220,100,0.6); border-radius: 20px; padding: 24px 20px; z-index: 450; box-shadow: 0 12px 40px rgba(233,64,37,0.5), 0 0 60px rgba(243,146,0,0.4); color: white; text-align: center; animation: onboardPulse 2.5s ease-in-out infinite; }
@@ -1325,7 +1375,7 @@ body {
 .overlay-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .overlay-swatch { width: 24px; height: 24px; border-radius: 6px; flex-shrink: 0; border: 2px solid rgba(255,255,255,0.2); }
 .overlay-name { flex: 1; min-width: 0; }
-.overlay-name-main { font-size: 13px; font-weight: 700; color: var(--text); font-family: 'JetBrains Mono', monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overlay-name-main { font-size: 13px; font-weight: 700; color: var(--text); font-family: var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .overlay-name-sub { font-size: 10px; color: var(--text-mute); margin-top: 1px; }
 .overlay-toggle { width: 42px; height: 24px; background: var(--border); border: none; border-radius: 12px; position: relative; cursor: pointer; transition: background 0.2s; flex-shrink: 0; }
 .overlay-toggle.on { background: var(--success); }
@@ -1336,10 +1386,10 @@ body {
 .overlay-opacity { flex: 1; -webkit-appearance: none; appearance: none; height: 4px; background: var(--border); border-radius: 2px; outline: none; }
 .overlay-opacity::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; background: var(--accent); border-radius: 50%; cursor: pointer; border: 2px solid white; box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
 .overlay-opacity::-moz-range-thumb { width: 18px; height: 18px; background: var(--accent); border-radius: 50%; cursor: pointer; border: 2px solid white; }
-.overlay-pct { min-width: 32px; text-align: right; font-weight: 700; color: var(--text); font-family: 'JetBrains Mono', monospace; font-size: 11px; }
+.overlay-pct { min-width: 32px; text-align: right; font-weight: 700; color: var(--text); font-family: var(--font); font-size: 11px; }
 .overlay-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 6px 8px; background: var(--bg-card-2); border-radius: 8px; margin: 8px 0; }
 .overlay-stat { text-align: center; }
-.overlay-stat-n { font-size: 12px; font-weight: 700; color: var(--text); font-family: 'JetBrains Mono', monospace; display: block; }
+.overlay-stat-n { font-size: 12px; font-weight: 700; color: var(--text); font-family: var(--font); display: block; }
 .overlay-stat-l { font-size: 8px; color: var(--text-mute); text-transform: uppercase; letter-spacing: 0.5px; margin-top: 1px; }
 .overlay-actions { display: flex; gap: 6px; margin-top: 6px; }
 .overlay-act-btn { flex: 1; padding: 7px; background: var(--bg-card-2); border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit; display: flex; align-items: center; justify-content: center; gap: 4px; }
@@ -1359,25 +1409,25 @@ body {
 
 /* Marker divIcon */
 .cbr-marker { display: flex; flex-direction: column; align-items: center; cursor: pointer; }
-.cbr-marker-pin { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: 3px solid white; box-shadow: 0 3px 8px rgba(0,0,0,0.5); font-size: 11px; font-weight: 800; color: white; font-family: 'JetBrains Mono', monospace; }
+.cbr-marker-pin { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: 3px solid white; box-shadow: 0 3px 8px rgba(0,0,0,0.5); font-size: 11px; font-weight: 800; color: white; font-family: var(--font); }
 .cbr-marker-pin.circle { border-radius: 50%; }
 .cbr-marker-pin.square { border-radius: 6px; }
 .cbr-marker-pin.ok { background: linear-gradient(135deg, #22c55e, #16a34a); }
 .cbr-marker-pin.no { background: linear-gradient(135deg, #ef4444, #dc2626); }
-.cbr-marker-lbl { font-size: 10px; color: white; background: rgba(0,0,0,0.75); padding: 1px 5px; border-radius: 3px; margin-top: 3px; font-family: 'JetBrains Mono', monospace; font-weight: 600; white-space: nowrap; }
+.cbr-marker-lbl { font-size: 10px; color: white; background: rgba(0,0,0,0.75); padding: 1px 5px; border-radius: 3px; margin-top: 3px; font-family: var(--font); font-weight: 600; white-space: nowrap; }
 
 /* Popup content */
 .cbr-popup { min-width: 200px; padding: 2px; }
 .cbr-popup-title { font-size: 13px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
 .cbr-popup-row { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 3px; color: var(--text-mute); }
-.cbr-popup-row strong { color: var(--text); font-family: 'JetBrains Mono', monospace; }
+.cbr-popup-row strong { color: var(--text); font-family: var(--font); }
 .cbr-popup-badge { display: inline-block; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; margin-top: 2px; }
 .cbr-popup-badge.ok { background: rgba(74,222,128,0.2); color: var(--success); }
 .cbr-popup-badge.no { background: rgba(239,68,68,0.2); color: var(--danger); }
 .cbr-popup-btn { display: block; width: 100%; margin-top: 8px; padding: 7px; background: var(--grad-1); color: white; border: none; border-radius: 8px; font-size: 11px; font-weight: 700; cursor: pointer; font-family: inherit; }
 
 /* Contour label (Leaflet divIcon) — editable on double click */
-.contour-lbl { font-size: 10px; font-weight: 700; color: #fde047; background: rgba(0,0,0,0.75); padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(253,224,71,0.4); white-space: nowrap; font-family: 'JetBrains Mono', monospace; cursor: move; pointer-events: auto; }
+.contour-lbl { font-size: 10px; font-weight: 700; color: #fde047; background: rgba(0,0,0,0.75); padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(253,224,71,0.4); white-space: nowrap; font-family: var(--font); cursor: move; pointer-events: auto; }
 .contour-lbl:hover { background: rgba(0,0,0,0.9); }
 .contour-lbl.editing { background: white; color: black; border-color: var(--accent); }
 
@@ -1392,7 +1442,7 @@ body {
 [data-theme="light"] .overlay-chip { background: rgba(255,255,255,0.95); }
 .overlay-chip-dot { width: 10px; height: 10px; background: var(--warn); border: 2px solid var(--accent-2); border-radius: 3px; flex-shrink: 0; }
 .overlay-chip-txt { font-size: 11px; color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.overlay-chip-txt strong { color: var(--warn); font-family: 'JetBrains Mono', monospace; }
+.overlay-chip-txt strong { color: var(--warn); font-family: var(--font); }
 
 /* Scrollbar styling */
 .main::-webkit-scrollbar { width: 6px; }
@@ -1408,25 +1458,31 @@ body {
 <div id="app">
   <!-- ============ TOP BAR ============ -->
   <header class="topbar">
-    <div class="topbar-brand">
+    <button class="topbar-brand" id="btn-home" title="Kembali ke Uji Baru">
       <div class="topbar-logo">
-        <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="6" y="2" width="12" height="4" rx="0.5"/>
-          <line x1="12" y1="6" x2="12" y2="18"/>
-          <polygon points="12,22 8,18 16,18" fill="white"/>
+        <svg viewBox="0 0 100 100" fill="none" stroke="white" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M28.5 29.3H71.5" stroke-width="9.2"/>
+          <path d="M38.5 48.3H61.5" stroke-width="8.5"/>
+          <path d="M50 29.3V66" stroke-width="10.3"/>
+          <path d="M38.5 64H61.5L50 78.5Z" stroke-width="4" fill="white"/>
         </svg>
       </div>
-      <div>
-        <div class="topbar-title">CBR-Mobile</div>
-        <div class="topbar-sub" id="topbar-sub">Geoteknik PPA</div>
-      </div>
-    </div>
-    <button class="topbar-action" id="btn-install" title="Install App" style="display:none">
+      <div class="topbar-title">CBR Mobile</div>
+    </button>
+    <button class="topbar-action" id="btn-install" title="Pasang Aplikasi" style="display:none">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
         <polyline points="7 10 12 15 17 10"/>
         <line x1="12" y1="15" x2="12" y2="3"/>
       </svg>
+    </button>
+    <button class="profile-btn" id="btn-profile" title="Profil pengguna">
+      <div class="profile-info">
+        <div class="profile-name" id="profile-name"></div>
+        <div class="profile-sub" id="profile-jabatan"></div>
+        <div class="profile-sub" id="profile-meta"></div>
+      </div>
+      <div class="avatar" id="profile-avatar"></div>
     </button>
   </header>
 
@@ -1436,7 +1492,7 @@ body {
     <!-- ============ PAGE: NEW TEST ============ -->
     <section class="page active" id="page-new">
       <div class="hero">
-        <div class="hero-eyebrow">DCP → CBR Calculator</div>
+        <div class="hero-eyebrow">Kalkulator DCP → CBR</div>
         <div class="hero-title">Pengujian Penetrometer Konus Dinamis</div>
         <div class="hero-desc" id="hero-desc">Input data lapangan untuk menghitung daya dukung tanah berdasarkan korelasi DCP dan CBR (Konus 60°).</div>
       </div>
@@ -1450,7 +1506,7 @@ body {
         <div class="card">
           <div class="field-group">
             <div class="field">
-              <label class="field-label">Lokasi / Kode Titik</label>
+              <label class="field-label" for="f-lokasi">Lokasi / Kode Titik</label>
               <input class="field-input" id="f-lokasi" type="text" placeholder="Contoh: RL+32 #1" autocomplete="off">
             </div>
             <div class="field">
@@ -1466,11 +1522,11 @@ body {
               </div>
               <div class="field-row" style="margin-top: 2px;">
                 <div class="field">
-                  <label class="field-label" style="font-size: 10px;">Easting</label>
+                  <label class="field-label" for="f-easting" style="font-size: 10px;">Easting</label>
                   <input class="field-input mono" id="f-easting" type="text" inputmode="decimal" placeholder="369925.032" autocomplete="off">
                 </div>
                 <div class="field">
-                  <label class="field-label" style="font-size: 10px;">Northing</label>
+                  <label class="field-label" for="f-northing" style="font-size: 10px;">Northing</label>
                   <input class="field-input mono" id="f-northing" type="text" inputmode="decimal" placeholder="9582350.754" autocomplete="off">
                 </div>
               </div>
@@ -1480,9 +1536,10 @@ body {
                 </svg>
                 <span id="gps-accuracy-text">Akurasi: — m</span>
               </div>
+              <div class="issue-text hidden" id="coord-issue"></div>
             </div>
             <div class="field">
-              <label class="field-label">Acuan Metode Uji</label>
+              <label class="field-label" for="f-metode">Acuan Metode Uji</label>
               <select class="field-select" id="f-metode">
                 <option value="sepu" selected>SE Menteri PU 04/SE/M/2010 (Timbunan Tambang)</option>
                 <option value="astm">Acuan ASTM D6951 (Road/Shallow Pavement)</option>
@@ -1490,11 +1547,11 @@ body {
             </div>
             <div class="field-row">
               <div class="field">
-                <label class="field-label">Tanggal</label>
+                <label class="field-label" for="f-tanggal">Tanggal</label>
                 <input class="field-input" id="f-tanggal" type="date">
               </div>
               <div class="field">
-                <label class="field-label">Ukuran Konus</label>
+                <label class="field-label" for="f-konus">Ukuran Konus</label>
                 <select class="field-select" id="f-konus">
                   <option value="60" selected>60-derajat</option>
                   <option value="30">30-derajat</option>
@@ -1503,29 +1560,29 @@ body {
             </div>
             <div class="field-row hidden" id="f-hammer-row">
               <div class="field">
-                <label class="field-label">Massa Hammer</label>
+                <label class="field-label" for="f-hammer">Massa Hammer</label>
                 <select class="field-select" id="f-hammer">
                   <option value="8" selected>8 kg (standar, HF=1)</option>
                   <option value="4.6">4.6 kg (tanah lunak, HF=2)</option>
                 </select>
               </div>
               <div class="field">
-                <label class="field-label">Hammer Factor</label>
+                <label class="field-label" for="f-hammer-factor">Hammer Factor</label>
                 <input class="field-input mono" id="f-hammer-factor" type="text" value="1" readonly style="background: var(--bg-elev); color: var(--text-mute);">
               </div>
             </div>
             <div class="field-row">
               <div class="field">
-                <label class="field-label">Dikerjakan Oleh</label>
+                <label class="field-label" for="f-dikerjakan">Dikerjakan Oleh</label>
                 <input class="field-input" id="f-dikerjakan" type="text" value="Geoteknik PPA" autocomplete="off">
               </div>
               <div class="field">
-                <label class="field-label">Dihitung Oleh</label>
+                <label class="field-label" for="f-dihitung">Dihitung Oleh</label>
                 <input class="field-input" id="f-dihitung" type="text" value="Geoteknik PPA" autocomplete="off">
               </div>
             </div>
             <div class="field">
-              <label class="field-label">Keterangan (Opsional)</label>
+              <label class="field-label" for="f-keterangan">Keterangan (Opsional)</label>
               <input class="field-input" id="f-keterangan" type="text" placeholder="Contoh: RL+32 Timbunan Inpit 1 Selatan" autocomplete="off">
             </div>
           </div>
@@ -1540,9 +1597,9 @@ body {
         </div>
 
         <div style="background: rgba(243,146,0,0.08); border: 1px solid rgba(243,146,0,0.25); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; display: flex; gap: 10px; align-items: flex-start;" id="dcp-hint-box">
-          <svg style="width: 16px; height: 16px; color: var(--accent-2); flex-shrink: 0; margin-top: 2px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          <svg style="width: 16px; height: 16px; color: var(--accent-text); flex-shrink: 0; margin-top: 2px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
           <div style="font-size: 11.5px; color: var(--text-mute); line-height: 1.5;" id="dcp-hint-text">
-            <strong style="color: var(--accent-2);">Baris #0</strong> = pembacaan awal mistar (sebelum tumbukan). <strong>Pen.</strong> = pembacaan mistar <strong>TOTAL</strong> dari titik start tumbukan (mm), <strong>bukan</strong> selisih per interval. <strong>Kum.Pen</strong> dihitung otomatis = Initial + Pen.
+            <strong style="color: var(--accent-text);">Baris #0</strong> = pembacaan awal mistar (sebelum tumbukan). <strong>Pen.</strong> = pembacaan mistar <strong>TOTAL</strong> dari awal tumbukan (mm), <strong>bukan</strong> selisih per interval. <strong>Kum.Pen</strong> dihitung otomatis = pembacaan awal + Pen.
           </div>
         </div>
 
@@ -1557,6 +1614,7 @@ body {
             <div></div>
           </div>
           <div id="dcp-rows"></div>
+          <div class="issue-text hidden" id="dcp-issue" style="padding: 10px 12px 0;"></div>
           <div style="padding: 10px;">
             <button class="dcp-add" id="btn-add-row">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -1568,11 +1626,11 @@ body {
           </div>
           <div class="dcp-summary">
             <div class="dcp-summary-item">
-              <div class="dcp-summary-label">Avg DCP</div>
-              <div class="dcp-summary-val" id="sum-dcp">—<span class="dcp-summary-unit"> mm/pen</span></div>
+              <div class="dcp-summary-label">Rata-Rata DCP</div>
+              <div class="dcp-summary-val" id="sum-dcp">—<span class="dcp-summary-unit"> mm/tumb</span></div>
             </div>
             <div class="dcp-summary-item">
-              <div class="dcp-summary-label">Avg CBR</div>
+              <div class="dcp-summary-label">Rata-Rata CBR</div>
               <div class="dcp-summary-val" id="sum-cbr">—<span class="dcp-summary-unit"> %</span></div>
             </div>
             <div class="dcp-summary-item">
@@ -1605,7 +1663,7 @@ body {
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
           <polyline points="14 2 14 8 20 8"/>
         </svg>
-        <span id="btn-load-sample-label">Muat Data Contoh</span>
+        <span id="btn-load-sample-label">Contoh Data (Data Sample)</span>
       </button>
     </section>
 
@@ -1617,24 +1675,24 @@ body {
     <!-- ============ PAGE: HISTORY ============ -->
     <section class="page" id="page-history">
       <div class="hero">
-        <div class="hero-eyebrow">Records · Compliance Report</div>
+        <div class="hero-eyebrow">Data Tersimpan</div>
         <div class="hero-title">Riwayat Perhitungan</div>
-        <div class="hero-desc">Daftar perhitungan CBR yang telah disimpan. Tap item untuk membuka detail, atau generate Compliance Report Summary dari filter di bawah.</div>
+        <div class="hero-desc">Ketuk data untuk membuka atau menghapusnya. Pilih rentang tanggal untuk membuat Compliance Report.</div>
       </div>
 
       <!-- Filter + Compliance Report bar -->
       <div class="filter-bar" id="filter-bar" style="display: none;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
           <div style="font-size: 12px; font-weight: 700; color: var(--text-mute); letter-spacing: 0.06em; text-transform: uppercase;">Filter Periode</div>
-          <button class="btn-ghost" id="btn-filter-reset" style="background:transparent;border:none;color:var(--accent-2);font-size:11px;font-weight:600;cursor:pointer;padding:4px 8px;">Reset Filter</button>
+          <button class="btn-ghost" id="btn-filter-reset" style="background:transparent;border:none;color: var(--accent-text);font-size:11px;font-weight:600;cursor:pointer;padding:4px 8px;">Reset Filter</button>
         </div>
         <div class="filter-row">
           <div class="field">
-            <label class="field-label" style="font-size:10px;">Tanggal Mulai</label>
+            <label class="field-label" for="filter-date-start" style="font-size:10px;">Tanggal Mulai</label>
             <input class="field-input" id="filter-date-start" type="date">
           </div>
           <div class="field">
-            <label class="field-label" style="font-size:10px;">Tanggal Akhir</label>
+            <label class="field-label" for="filter-date-end" style="font-size:10px;">Tanggal Akhir</label>
             <input class="field-input" id="filter-date-end" type="date">
           </div>
         </div>
@@ -1648,7 +1706,7 @@ body {
             <div class="filter-stat-val success" id="fstat-pass">0</div>
           </div>
           <div class="filter-stat">
-            <div class="filter-stat-label">% Compliance</div>
+            <div class="filter-stat-label">% Sesuai</div>
             <div class="filter-stat-val" id="fstat-rate">—</div>
           </div>
         </div>
@@ -1660,7 +1718,7 @@ body {
             <line x1="16" y1="17" x2="8" y2="17"/>
             <polyline points="10 9 9 9 8 9"/>
           </svg>
-          Generate Compliance Report
+          Buat Compliance Report
         </button>
       </div>
 
@@ -1670,7 +1728,7 @@ body {
     <!-- ============ PAGE: SETTINGS ============ -->
     <section class="page" id="page-settings">
       <div class="hero">
-        <div class="hero-eyebrow">Configuration</div>
+        <div class="hero-eyebrow">Konfigurasi</div>
         <div class="hero-title">Pengaturan Acuan & Aplikasi</div>
         <div class="hero-desc">Atur nilai acuan rekomendasi geoteknik dan informasi proyek.</div>
       </div>
@@ -1743,15 +1801,15 @@ body {
         <div class="card">
           <div class="field-group">
             <div class="field">
-              <label class="field-label">Nama Proyek</label>
+              <label class="field-label" for="set-proj-name">Nama Proyek</label>
               <input class="field-input" id="set-proj-name" type="text" autocomplete="off">
             </div>
             <div class="field">
-              <label class="field-label">Lokasi Proyek</label>
+              <label class="field-label" for="set-proj-loc">Lokasi Proyek</label>
               <input class="field-input" id="set-proj-loc" type="text" autocomplete="off">
             </div>
             <div class="field">
-              <label class="field-label">Kode Dokumen</label>
+              <label class="field-label" for="set-doc-code">Kode Dokumen</label>
               <input class="field-input mono" id="set-doc-code" type="text" autocomplete="off">
             </div>
           </div>
@@ -1771,31 +1829,40 @@ body {
 
       <div class="section">
         <div class="section-header">
-          <div class="section-title">Tentang Aplikasi</div>
+          <div class="section-title">Cadangan Data</div>
           <div class="section-num">04</div>
+        </div>
+        <div class="card">
+          <div class="field-hint" style="margin: 0 0 12px;">Riwayat hanya tersimpan di perangkat ini. Unduh cadangan secara berkala, atau untuk memindahkannya ke perangkat lain.</div>
+          <div class="btn-row">
+            <button class="btn btn-secondary" id="btn-backup-export">Unduh Cadangan</button>
+            <button class="btn btn-secondary" id="btn-backup-import">Pulihkan</button>
+          </div>
+          <input type="file" id="backup-input" accept=".json,application/json" style="display:none">
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-header">
+          <div class="section-title">Tentang Aplikasi</div>
+          <div class="section-num">05</div>
         </div>
         <div class="card about-card">
           <div class="about-logo">
-            <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="6" y="2" width="12" height="4" rx="0.5"/>
-              <line x1="12" y1="6" x2="12" y2="18"/>
-              <polygon points="12,22 8,18 16,18" fill="white"/>
+            <svg viewBox="0 0 100 100" fill="none" stroke="white" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M28.5 29.3H71.5" stroke-width="9.2"/>
+              <path d="M38.5 48.3H61.5" stroke-width="8.5"/>
+              <path d="M50 29.3V66" stroke-width="10.3"/>
+              <path d="M38.5 64H61.5L50 78.5Z" stroke-width="4" fill="white"/>
             </svg>
           </div>
-          <div class="about-name">CBR-Mobile</div>
-          <div class="about-ver">v1.6.0 · Build 2026.12</div>
-          <div class="about-desc">Aplikasi perhitungan California Bearing Ratio dari Uji Dynamic Cone Penetrometer untuk Geotechnical Engineer PT Putra Perkasa Abadi Jobsite PT Bukit Asam Tbk.</div>
+          <div class="about-name">CBR Mobile</div>
+          <div class="about-ver">v1.6.1 · Build 2027.01</div>
+          <div class="about-desc">Aplikasi Perhitungan California Bearing Ratio dengan Dynamic Cone Penetrometer</div>
           <div class="about-partners">
-            <div class="partner-block">
-              <div class="partner-label">Owner</div>
-              <img src="logo-bukit-asam.png" alt="PT Bukit Asam" class="partner-logo partner-logo-ba">
-            </div>
-            <div class="partner-divider"></div>
-            <div class="partner-block">
-              <div class="partner-label">Contractor</div>
-              <img src="logo-ppa.png" alt="PT Putra Perkasa Abadi" class="partner-logo partner-logo-ppa">
-            </div>
+            <img src="logo-ppa-panjang.webp" alt="PT Putra Perkasa Abadi" class="partner-logo partner-logo-ppa">
           </div>
+          <div class="about-copyright">Copyright © 2027 StabilitaX</div>
         </div>
       </div>
 
@@ -1829,8 +1896,8 @@ body {
 
         <!-- Layer switcher top-right -->
         <div class="peta-layer-sw" id="peta-layer-sw" style="display:none">
-          <button class="active" data-base="sat">Satellite</button>
-          <button data-base="osm">Street</button>
+          <button class="active" data-base="sat">Satelit</button>
+          <button data-base="osm">Jalan</button>
         </div>
 
         <!-- FABs right side -->
@@ -1869,14 +1936,14 @@ body {
               <polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
             </svg>
           </div>
-          <div class="peta-onboard-title">Upload Overlay Peta</div>
-          <div class="peta-onboard-desc">Tap 'Upload Overlay' untuk tambah kontur peta dari DXF (kontur elevasi, hauling road, boundary pit)</div>
+          <div class="peta-onboard-title">Unggah Overlay Peta</div>
+          <div class="peta-onboard-desc">Tambahkan kontur elevasi, hauling road, atau boundary pit dari file DXF</div>
           <button class="peta-onboard-btn" id="peta-onboard-btn">
             📤 Pilih File DXF (max 10 MB)
           </button>
           <div class="peta-onboard-chips">
             <span class="peta-onboard-chip">UTM Zone 48S</span>
-            <span class="peta-onboard-chip">Max 5 overlay</span>
+            <span class="peta-onboard-chip">Maks. 5 overlay</span>
             <span class="peta-onboard-chip">Simpan offline</span>
           </div>
         </div>
@@ -1900,10 +1967,10 @@ body {
             <span class="peta-sheet-title">Overlay Peta</span>
             <span class="peta-sheet-sub" id="layers-count">(0 / 5)</span>
           </div>
-          <button class="peta-sheet-btn" id="peta-sheet-upload-btn">+ Upload DXF</button>
+          <button class="peta-sheet-btn" id="peta-sheet-upload-btn">+ Unggah DXF</button>
         </div>
         <div id="layers-list">
-          <div class="overlay-empty">Belum ada overlay. Upload file DXF untuk mulai.</div>
+          <div class="overlay-empty">Belum ada overlay. Unggah file DXF untuk mulai.</div>
         </div>
       </div>
 
@@ -1990,6 +2057,45 @@ body {
 <!-- Toasts -->
 <div class="toast-container" id="toasts"></div>
 
+<!-- Profil pengguna -->
+<div class="modal-bg" id="profile-modal">
+  <form class="modal" id="profile-form" autocomplete="off">
+    <div class="modal-handle"></div>
+    <div class="modal-title">Profil Pengguna</div>
+    <div class="modal-desc">Data profil hanya tersimpan di perangkat ini.</div>
+    <div class="profile-photo">
+      <div class="avatar large" id="profile-preview"></div>
+      <div class="profile-photo-actions">
+        <button type="button" class="btn btn-ghost" id="btn-photo-pick">Unggah Foto</button>
+        <button type="button" class="btn btn-ghost" id="btn-photo-remove">Hapus Foto</button>
+      </div>
+      <input type="file" id="profile-photo-input" accept="image/*" style="display:none">
+    </div>
+    <div class="field-group">
+      <div class="field">
+        <label class="field-label" for="p-id">ID Pengguna</label>
+        <input class="field-input" id="p-id" type="text" maxlength="40">
+      </div>
+      <div class="field">
+        <label class="field-label" for="p-nama">Nama</label>
+        <input class="field-input" id="p-nama" type="text" maxlength="80">
+      </div>
+      <div class="field">
+        <label class="field-label" for="p-jabatan">Jabatan</label>
+        <input class="field-input" id="p-jabatan" type="text" maxlength="80">
+      </div>
+      <div class="field">
+        <label class="field-label" for="p-projek">Projek</label>
+        <input class="field-input" id="p-projek" type="text" maxlength="80">
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-ghost" id="btn-profile-cancel">Batal</button>
+      <button type="submit" class="btn btn-primary">Simpan</button>
+    </div>
+  </form>
+</div>
+
 <!-- Modal -->
 <div class="modal-bg" id="modal">
   <div class="modal">
@@ -2003,6 +2109,7 @@ body {
   </div>
 </div>
 
-<script src="app.js"></script>
+<!-- ?v= harus sama dengan APP_VERSION dan sw.js, supaya halaman baru tidak memakai app.js lama -->
+<script src="app.js?v=1.6.1"></script>
 </body>
 </html>
